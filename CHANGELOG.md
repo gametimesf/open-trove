@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.16.0](https://github.com/gametimesf/open-trove/compare/open-trove-v1.15.0...open-trove-v1.16.0) (2026-12-09)
+
+
+### Features
+
+* agent plugin that teaches coding agents to use Trove ([#61](https://github.com/gametimesf/open-trove/issues/61)) ([b69d8c1](https://github.com/gametimesf/open-trove/commit/b69d8c1fa3ba0d5940c134572470222e43aac0d6))
+
+
+### Bug Fixes
+
+* **deps:** patch Echo, gorilla/websocket and Go for open advisories ([#62](https://github.com/gametimesf/open-trove/issues/62)) ([054c5f9](https://github.com/gametimesf/open-trove/commit/054c5f9679280ebc1597f7ad8041356790ec6810))
+
 ## [1.15.0](https://github.com/gametimesf/open-trove/compare/open-trove-v1.14.1...open-trove-v1.15.0) (2026-10-30)
 
 
