@@ -15,7 +15,7 @@ Use the first of these that exists, and never guess:
 1. `$TROVE_BASE_URL` (read settings with `printenv TROVE_BASE_URL TROVE_USER_EMAIL`)
 2. A Trove link the user gave you: the base is its scheme and host
    (`https://trove.example.com/my-report` → `https://trove.example.com`)
-3. The project's agent instructions or config (`AGENTS.md`, `CLAUDE.md`, `.env`)
+3. The project's agent instructions (`AGENTS.md`, `CLAUDE.md`), not secrets files like `.env`
 4. Ask the user for their Trove URL, and suggest they set `TROVE_BASE_URL`
 
 Confirm it is Trove: `curl -fsS "$BASE/llms.txt"` starts with `# Trove`.
