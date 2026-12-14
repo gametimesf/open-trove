@@ -185,7 +185,12 @@ func (h *browserHarness) clickInFrame(id string) {
 
 func (h *browserHarness) createComment(body, resource string) string {
 	h.t.Helper()
-	payload, _ := json.Marshal(map[string]any{"body": body, "anchor": map[string]string{"type": "file", "resource": resource}})
+	return h.createAnchoredComment(body, map[string]string{"type": "file", "resource": resource})
+}
+
+func (h *browserHarness) createAnchoredComment(body string, anchor map[string]string) string {
+	h.t.Helper()
+	payload, _ := json.Marshal(map[string]any{"body": body, "anchor": anchor})
 	req, err := http.NewRequest(http.MethodPost, h.server.URL+"/api/artifacts/site/comments", bytes.NewReader(payload))
 	if err != nil {
 		h.t.Fatal(err)
@@ -340,6 +345,21 @@ func TestBrowserSiteComments(t *testing.T) {
 		h.waitForView("Story first")
 		h.waitFor("linked thread shown", fmt.Sprintf(
 			`!!document.querySelector('.trove-comment-thread--linked[data-thread-id=%q]')`, thread))
+	})
+
+	t.Run("an existing link focuses its target when the page picks another view", func(t *testing.T) {
+		h.t = t
+		thread := h.createAnchoredComment("details before views had addresses", map[string]string{
+			"type": "element", "resource": "redirect.html", "stable_id": "details", "selector": `[data-trove-id="details"]`,
+		})
+		h.open("/site?page=redirect.html&comment=" + url.QueryEscape(thread))
+		h.waitForView("Story first")
+		h.waitFor("linked thread shown", fmt.Sprintf(
+			`!!document.querySelector('.trove-comment-thread--linked[data-thread-id=%q]')`, thread))
+		h.waitFor("target highlighted", `!document.getElementById('trove-comment-anchor-box').hidden`)
+		if got := h.viewerURL(); !strings.HasPrefix(got, "/site?page=redirect.html?path=/story/first") {
+			t.Fatalf("viewer URL = %q, want the page's chosen view", got)
+		}
 	})
 
 	t.Run("a comment posted in the viewer records its view", func(t *testing.T) {

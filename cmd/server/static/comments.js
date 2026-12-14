@@ -53,6 +53,16 @@
     return String(body.dataset.troveResource || "").replace(/^\/+/, "");
   }
 
+  // onLocation reports whether a thread's page is the one on screen. A page
+  // given without a query string (comments made before views had addresses)
+  // matches any view of its file, because single-page apps pick a view as
+  // soon as the bare file opens.
+  function onLocation(resource) {
+    const current = resourcePath();
+    if (resource === current) return true;
+    return siteViewer && resource.indexOf("?") < 0 && current.split("?")[0] === resource;
+  }
+
   function fileAnchor() {
     return {type: "file", resource: resourcePath()};
   }
@@ -863,7 +873,7 @@
   // It resolves to whether the target was found.
   async function focusComment(comment) {
     const anchor = comment.anchor || {type: "file"};
-    if (siteViewer && anchor.resource && anchor.resource !== resourcePath() && window.TroveSiteViewer) {
+    if (siteViewer && anchor.resource && !onLocation(anchor.resource) && window.TroveSiteViewer) {
       pendingFocus = comment;
       window.TroveSiteViewer.navigate(anchor.resource, anchor.container ? encodeURIComponent(anchor.container) : "");
       return true;
@@ -959,7 +969,7 @@
     selectFile();
     loadThreads().then(() => {
       openLinkedThread();
-      if (pendingFocus && pendingFocus.anchor && pendingFocus.anchor.resource === resourcePath()) {
+      if (pendingFocus && pendingFocus.anchor && onLocation(pendingFocus.anchor.resource || "")) {
         const comment = pendingFocus;
         pendingFocus = null;
         highlightedThread = comment.id;
