@@ -38,9 +38,16 @@
   let linkHandled = false;
   // A thread on another site page, focused once that page loads.
   let pendingFocus = null;
+  // Documents whose #fragment changes are mirrored into the viewer URL. Keyed
+  // by document: a frame's contentWindow survives navigation, its listeners
+  // do not.
   const hashSynced = new WeakSet();
-  // Site pages report their resource after the frame loads; resolve the link then.
+  // Site pages report their location (file path plus query string) through
+  // site-viewer.js, which also owns the viewer URL; resolve links then.
   const siteViewer = !!document.getElementById("site-frame");
+  // Drops responses to superseded thread requests, so a slow response for
+  // a page the reader already left cannot replace the current page's list.
+  let threadRequest = 0;
 
   function resourcePath() {
     return String(body.dataset.troveResource || "").replace(/^\/+/, "");
@@ -391,8 +398,8 @@
         try {
           attachDocument(frame.contentDocument);
           const win = frame.contentWindow;
-          if (!hashSynced.has(win)) {
-            hashSynced.add(win);
+          if (!siteViewer && !hashSynced.has(frame.contentDocument)) {
+            hashSynced.add(frame.contentDocument);
             // Keep the viewer URL's #fragment in step so it can be shared.
             win.addEventListener("hashchange", () => {
               history.replaceState(null, "", window.location.pathname + window.location.search + win.location.hash);
@@ -700,17 +707,20 @@
   }
 
   async function loadThreads() {
+    const request = ++threadRequest;
     setStatus("Loading comments…", "");
     try {
       const payload = await requestJSON(apiURL(showResolved && showResolved.checked), {
         credentials: "same-origin"
       });
+      if (request !== threadRequest) return;
       threads = Array.isArray(payload.threads) ? payload.threads : [];
       currentVersion = payload.current_version || "";
       count.textContent = String(payload.open_thread_count || 0);
       renderThreads();
       setStatus("", "");
     } catch (error) {
+      if (request !== threadRequest) return;
       setStatus(error.message || "Comments could not be loaded", "error");
     }
   }
@@ -736,6 +746,13 @@
     if (!thread && showResolved && !showResolved.checked) {
       // Resolution notifications link to threads that are no longer open.
       showResolved.checked = true;
+      await loadThreads();
+      thread = findThread(linkedThreadID);
+    }
+    if (!thread && siteViewer && allPages && !allPages.checked) {
+      // The thread is on another location of the site: an older link, or a
+      // page that redirected (a single-page app choosing its first view).
+      allPages.checked = true;
       await loadThreads();
       thread = findThread(linkedThreadID);
     }
@@ -846,11 +863,9 @@
   // It resolves to whether the target was found.
   async function focusComment(comment) {
     const anchor = comment.anchor || {type: "file"};
-    if (siteViewer && anchor.resource && anchor.resource !== resourcePath()) {
+    if (siteViewer && anchor.resource && anchor.resource !== resourcePath() && window.TroveSiteViewer) {
       pendingFocus = comment;
-      const frame = document.getElementById("site-frame");
-      frame.src = "/" + encodeURIComponent(slug) + "/" + anchor.resource.split("/").map(encodeURIComponent).join("/") +
-        (anchor.container ? "#" + encodeURIComponent(anchor.container) : "");
+      window.TroveSiteViewer.navigate(anchor.resource, anchor.container ? encodeURIComponent(anchor.container) : "");
       return true;
     }
     if (anchor.type === "file") {
@@ -960,7 +975,6 @@
 
   attachFrames();
   renderTarget();
-  loadThreads().then(() => {
-    if (!siteViewer) openLinkedThread();
-  });
+  // A site's threads load once site-viewer.js reports the page's location.
+  if (!siteViewer) loadThreads().then(openLinkedThread);
 })();

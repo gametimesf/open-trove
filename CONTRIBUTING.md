@@ -18,6 +18,7 @@ Open http://localhost:8080 to verify it's running.
 make test             # unit tests
 make lint             # golangci-lint
 make integration-test # e2e tests with minio
+make browser-test     # viewer tests in headless Chromium
 make test-all         # all of the above
 ```
 
@@ -27,6 +28,7 @@ If you prefer running Go locally:
 
 ```bash
 make local-test       # go test ./...
+make local-browser-test # browser tests with a local Chrome (CHROME_PATH to pick one)
 make local-run        # go run ./cmd/server
 ```
 

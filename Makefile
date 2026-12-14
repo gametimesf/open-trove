@@ -1,4 +1,4 @@
-.PHONY: test build run watch clean lint docs integration-test test-all
+.PHONY: test build run watch clean lint docs integration-test browser-test local-browser-test test-all
 
 BINARY=server
 
@@ -25,8 +25,12 @@ integration-test:
 	HOST_PORT=0 $(TEST_COMPOSE) docker compose run --rm --build integration-test
 	$(TEST_COMPOSE) docker compose down
 
+# ─── Browser tests (headless Chromium in Docker) ───────────────
+browser-test:
+	docker compose run --rm --build browser-test
+
 # ─── All tests ─────────────────────────────────────────────────
-test-all: lint test integration-test
+test-all: lint test integration-test browser-test
 
 # ─── Direct (if you prefer local go) ────────────────────────────
 local-build:
@@ -34,6 +38,9 @@ local-build:
 
 local-test:
 	go test ./... -v -count=1
+
+local-browser-test:
+	go test -tags browser ./cmd/server/ -run '^TestBrowser' -v -count=1
 
 local-run:
 	go run ./cmd/server

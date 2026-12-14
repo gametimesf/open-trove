@@ -53,6 +53,16 @@ func TestCommentAssetsAreServed(t *testing.T) {
 			},
 		},
 		{
+			path:        "/_trove/site-viewer.js",
+			contentType: "text/javascript",
+			contains: []string{
+				"trove:resource-change",
+				`addEventListener("currententrychange", sync)`,
+				`["pushState", "replaceState"]`,
+				"window.TroveSiteViewer",
+			},
+		},
+		{
 			path:        "/_trove/comments.css",
 			contentType: "text/css",
 			contains: []string{
@@ -145,12 +155,12 @@ func TestSiteViewerRendersCommentChrome(t *testing.T) {
 	for _, want := range []string{
 		`id="trove-comments-toggle"`,
 		`id="trove-comments-drawer"`,
-		`data-trove-resource="index.html"`,
-		`trove:resource-change`,
+		`data-trove-resource=""`,
+		`data-trove-base-url="http://localhost:8080"`,
 		`id="trove-comments-show-resolved"`,
 		`id="trove-comments-all-pages"`,
-		`frame.src = '/' + slug + '/' + page + window.location.hash`,
-		`frame.contentWindow.location.hash`,
+		`<script src="/_trove/site-viewer.js"></script>
+<script src="/_trove/comments.js"></script>`,
 	} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("site viewer does not contain %q", want)

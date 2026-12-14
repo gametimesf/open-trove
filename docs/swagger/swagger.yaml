@@ -445,7 +445,8 @@ paths:
         name: slug
         required: true
         type: string
-      - description: Page path within a multi-page site
+      - description: 'Page location within a multi-page site: file path plus optional
+          query string'
         in: query
         name: path
         type: string
@@ -543,7 +544,8 @@ paths:
         name: comment_id
         required: true
         type: string
-      - description: Page path within a multi-page site
+      - description: 'Page location within a multi-page site: file path plus optional
+          query string'
         in: query
         name: path
         type: string
@@ -596,7 +598,8 @@ paths:
         name: comment_id
         required: true
         type: string
-      - description: Page path within a multi-page site
+      - description: 'Page location within a multi-page site: file path plus optional
+          query string'
         in: query
         name: path
         type: string
@@ -657,7 +660,8 @@ paths:
         name: comment_id
         required: true
         type: string
-      - description: Page path within a multi-page site
+      - description: 'Page location within a multi-page site: file path plus optional
+          query string'
         in: query
         name: path
         type: string
@@ -714,7 +718,8 @@ paths:
         name: comment_id
         required: true
         type: string
-      - description: Page path within a multi-page site
+      - description: 'Page location within a multi-page site: file path plus optional
+          query string'
         in: query
         name: path
         type: string

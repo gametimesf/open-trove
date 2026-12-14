@@ -122,7 +122,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Page path within a multi-page site",
+                        "description": "Page location within a multi-page site: file path plus optional query string",
                         "name": "path",
                         "in": "query"
                     },
@@ -265,7 +265,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Page path within a multi-page site",
+                        "description": "Page location within a multi-page site: file path plus optional query string",
                         "name": "path",
                         "in": "query"
                     }
@@ -342,7 +342,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Page path within a multi-page site",
+                        "description": "Page location within a multi-page site: file path plus optional query string",
                         "name": "path",
                         "in": "query"
                     },
@@ -433,7 +433,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Page path within a multi-page site",
+                        "description": "Page location within a multi-page site: file path plus optional query string",
                         "name": "path",
                         "in": "query"
                     },
@@ -518,7 +518,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Page path within a multi-page site",
+                        "description": "Page location within a multi-page site: file path plus optional query string",
                         "name": "path",
                         "in": "query"
                     },

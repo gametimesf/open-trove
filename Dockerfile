@@ -18,6 +18,12 @@ ARG LLMS_TXT_OVERRIDE=""
 RUN go run ./cmd/build-llms -append "$LLMS_TXT_APPEND" -override "$LLMS_TXT_OVERRIDE"
 RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/server ./cmd/server
 
+# ─── Browser tests ───────────────────────────────────────────────
+# Test-only stage: the builder plus Chromium for `make browser-test`. The
+# runtime image below never includes it.
+FROM builder AS browser-test
+RUN apk add --no-cache chromium
+
 # ─── Runtime ─────────────────────────────────────────────────────
 FROM alpine:3.23 AS runtime
 RUN apk add --no-cache ca-certificates tzdata

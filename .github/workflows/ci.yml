@@ -30,6 +30,9 @@ jobs:
       - name: Run tests
         run: docker compose run --rm test
 
+      - name: Run browser tests
+        run: docker compose run --rm --build browser-test
+
       - name: Run integration tests
         run: HOST_PORT=0 docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm --build integration-test
 
