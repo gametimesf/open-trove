@@ -362,6 +362,19 @@ func TestBrowserSiteComments(t *testing.T) {
 		}
 	})
 
+	t.Run("a thread on a bare page opens that page from another view", func(t *testing.T) {
+		h.t = t
+		thread := h.createAnchoredComment("details on the home view", map[string]string{
+			"type": "element", "resource": "index.html", "stable_id": "details", "selector": `[data-trove-id="details"]`,
+		})
+		h.open("/site?page=index.html?path=/story/b&comment=" + url.QueryEscape(thread))
+		h.waitForView("Home")
+		h.waitFor("resource reported", `document.body.dataset.troveResource === "index.html"`)
+		h.waitFor("linked thread shown", fmt.Sprintf(
+			`!!document.querySelector('.trove-comment-thread--linked[data-thread-id=%q]')`, thread))
+		h.waitFor("target highlighted", `!document.getElementById('trove-comment-anchor-box').hidden`)
+	})
+
 	t.Run("a comment posted in the viewer records its view", func(t *testing.T) {
 		h.t = t
 		h.open("/site?page=index.html?path=/story/b")
