@@ -53,6 +53,14 @@ services:
     volumes:
       - ./:/app
 
+  browser-test:
+    build:
+      context: .
+      target: browser-test
+    command: ["go", "test", "-tags", "browser", "-v", "-count=1", "-run", "^TestBrowser", "./cmd/server/"]
+    volumes:
+      - ./:/app
+
   lint:
     image: golangci/golangci-lint:v2.12.2-alpine
     working_dir: /app

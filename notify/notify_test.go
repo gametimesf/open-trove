@@ -146,7 +146,7 @@ func TestDispatcherDeliversReply(t *testing.T) {
 	first := n.sent[0]
 	want := Notification{
 		Kind: comments.ActivityReplyCreated, RecipientEmail: owner, ActorEmail: reviewer, RecipientIsOwner: true,
-		ArtifactTitle: "Q3 report", ArtifactURL: "https://trove.example.com/q3-report?page=pages%2Fa+b.html&comment=t1", Excerpt: "Looks good",
+		ArtifactTitle: "Q3 report", ArtifactURL: "https://trove.example.com/q3-report?page=pages/a+b.html&comment=t1", Excerpt: "Looks good",
 	}
 	if first != want {
 		t.Fatalf("notification = %+v\nwant %+v", first, want)
@@ -251,7 +251,10 @@ func TestCommentURL(t *testing.T) {
 	}{
 		{name: "artifact only", want: "https://trove.example.com/q%2F3"},
 		{name: "thread", thread: "a b", want: "https://trove.example.com/q%2F3?comment=a+b"},
-		{name: "site page and thread", resource: "pages/x.html", thread: "t1", want: "https://trove.example.com/q%2F3?page=pages%2Fx.html&comment=t1"},
+		{name: "site page and thread", resource: "pages/x.html", thread: "t1", want: "https://trove.example.com/q%2F3?page=pages/x.html&comment=t1"},
+		{name: "site page with a query", resource: "index.html?path=/story/a--b&args=x:1", thread: "t1", want: "https://trove.example.com/q%2F3?page=index.html?path=/story/a--b%26args=x:1&comment=t1"},
+		{name: "encoded query stays encoded", resource: "index.html?q=a%2Fb+c", want: "https://trove.example.com/q%2F3?page=index.html?q=a%252Fb%2Bc"},
+		{name: "space in a file name", resource: "my page.html", want: "https://trove.example.com/q%2F3?page=my+page.html"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -201,13 +201,14 @@ func (d *Dispatcher) artifactURL(activity comments.Activity) string {
 }
 
 // CommentURL links to a comment thread in the Trove viewer, which opens the
-// comments sidebar on that thread. resource selects a site page; threadID may
-// be empty to link to the artifact only.
+// comments sidebar on that thread. resource selects a site page: its location,
+// a file path with an optional query string. threadID may be empty to link to
+// the artifact only.
 func CommentURL(baseURL, slug, resource, threadID string) string {
 	u := baseURL + "/" + url.PathEscape(slug)
 	var query []string
 	if resource != "" {
-		query = append(query, "page="+url.QueryEscape(resource))
+		query = append(query, "page="+pageParam(resource))
 	}
 	if threadID != "" {
 		query = append(query, "comment="+url.QueryEscape(threadID))
@@ -216,6 +217,20 @@ func CommentURL(baseURL, slug, resource, threadID string) string {
 		u += "?" + strings.Join(query, "&")
 	}
 	return u
+}
+
+// pageParamReadable lists the characters a ?page= value keeps literally: they
+// are safe inside a query parameter value, and keeping them makes a page
+// location such as index.html?path=/story/x readable in links.
+var pageParamReadable = strings.NewReplacer(
+	"%2F", "/", "%3F", "?", "%3D", "=", "%3A", ":", "%40", "@", "%2C", ",", "%3B", ";", "%24", "$",
+)
+
+// pageParam encodes a site page location as the viewer's ?page= value. The
+// viewer (static/site-viewer.js) writes equivalent values: both decode to the
+// same location.
+func pageParam(location string) string {
+	return pageParamReadable.Replace(url.QueryEscape(location))
 }
 
 func excerpt(body string) string {

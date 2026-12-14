@@ -735,7 +735,7 @@ var siteViewerTemplate = template.Must(template.New("siteviewer").Parse(`<!DOCTY
   iframe { width: 100%; height: 100%; border: none; }
 </style>
 </head>
-<body data-trove-slug="{{.Slug}}" data-trove-resource="index.html" data-trove-view-mode="site">
+<body data-trove-slug="{{.Slug}}" data-trove-base-url="{{.BaseURL}}" data-trove-resource="" data-trove-view-mode="site">
 <div class="topbar">
   <span class="sitename">{{.Slug}}</span>
   <div class="trove-topbar-actions" data-trove-comments-ui>
@@ -778,32 +778,7 @@ var siteViewerTemplate = template.Must(template.New("siteviewer").Parse(`<!DOCTY
 <div id="trove-comment-hover-box" class="trove-comment-hover-box" data-trove-comments-ui hidden></div>
 <div id="trove-comment-anchor-box" class="trove-comment-anchor-box" data-trove-comments-ui hidden></div>
 <script src="/identity.js"></script>
-<script>
-(function() {
-  var frame = document.getElementById('site-frame');
-  var openLink = document.getElementById('open-link');
-  var slug = '{{.Slug}}';
-  var base = '{{.BaseURL}}';
-
-  var params = new URLSearchParams(window.location.search);
-  var page = params.get('page') || 'index.html';
-  frame.src = '/' + slug + '/' + page + window.location.hash;
-
-  frame.addEventListener('load', function() {
-    try {
-      var path = frame.contentWindow.location.pathname;
-      var currentPage = path.replace('/' + slug + '/', '');
-      var query = new URLSearchParams(window.location.search);
-      if (currentPage === 'index.html') query.delete('page'); else query.set('page', currentPage);
-      var search = query.toString();
-      history.replaceState(null, '', window.location.pathname + (search ? '?' + search : '') + frame.contentWindow.location.hash);
-      openLink.href = base + '/' + slug + '/' + currentPage;
-      document.body.dataset.troveResource = currentPage;
-      window.dispatchEvent(new CustomEvent('trove:resource-change', {detail: {resource: currentPage}}));
-    } catch(e) {}
-  });
-})();
-</script>
+<script src="/_trove/site-viewer.js"></script>
 <script src="/_trove/comments.js"></script>
 </body>
 </html>`))

@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"path"
 	"strings"
 
 	"github.com/gametimesf/open-trove/comments"
@@ -34,7 +33,7 @@ type CommentListResponse struct {
 // @Produce json
 // @Param X-Trove-User-Email header string false "Email used for audit attribution; send on reads when available"
 // @Param slug path string true "Artifact slug"
-// @Param path query string false "Page path within a multi-page site"
+// @Param path query string false "Page location within a multi-page site: file path plus optional query string"
 // @Param resolved query string false "Resolution filter: open, include, or only"
 // @Param pages query string false "Set to all to list threads on every page of a multi-page site"
 // @Success 200 {object} main.CommentListResponse
@@ -128,7 +127,7 @@ func (s *server) handleCreateComment(c echo.Context) error {
 // @Param X-Trove-User-Email header string true "Email used for audit attribution"
 // @Param slug path string true "Artifact slug"
 // @Param comment_id path string true "Root comment ID"
-// @Param path query string false "Page path within a multi-page site"
+// @Param path query string false "Page location within a multi-page site: file path plus optional query string"
 // @Param reply body comments.ReplyInput true "Reply body"
 // @Success 201 {object} comments.Comment
 // @Failure 400 {object} main.ErrorResponse
@@ -170,7 +169,7 @@ func (s *server) handleReplyComment(c echo.Context) error {
 // @Param X-Trove-User-Email header string true "Email used for audit attribution and author matching"
 // @Param slug path string true "Artifact slug"
 // @Param comment_id path string true "Comment or reply ID"
-// @Param path query string false "Page path within a multi-page site"
+// @Param path query string false "Page location within a multi-page site: file path plus optional query string"
 // @Param edit body comments.EditInput true "Replacement body"
 // @Success 200 {object} comments.Comment
 // @Failure 400 {object} main.ErrorResponse
@@ -204,7 +203,7 @@ func (s *server) handleEditComment(c echo.Context) error {
 // @Param X-Trove-User-Email header string true "Email used for audit attribution and author matching"
 // @Param slug path string true "Artifact slug"
 // @Param comment_id path string true "Comment or reply ID"
-// @Param path query string false "Page path within a multi-page site"
+// @Param path query string false "Page location within a multi-page site: file path plus optional query string"
 // @Success 204
 // @Failure 400 {object} main.ErrorResponse
 // @Failure 403 {object} main.ErrorResponse
@@ -234,7 +233,7 @@ func (s *server) handleDeleteComment(c echo.Context) error {
 // @Param X-Trove-User-Email header string true "Email used for audit attribution"
 // @Param slug path string true "Artifact slug"
 // @Param comment_id path string true "Root comment ID"
-// @Param path query string false "Page path within a multi-page site"
+// @Param path query string false "Page location within a multi-page site: file path plus optional query string"
 // @Param resolution body comments.ResolveInput true "Desired resolution state"
 // @Success 200 {object} comments.Comment
 // @Failure 400 {object} main.ErrorResponse
@@ -346,34 +345,18 @@ func (s *server) commentArtifactContext(ctx context.Context, slug, requestedReso
 		return "", "", http.StatusNotFound, errors.New("artifact not found")
 	}
 
-	resource, err = normalizeCommentResource(requestedResource)
+	// A site comment's resource is the page's location (file path plus query
+	// string); versions belong to the file.
+	location, err := parseSiteLocation(requestedResource)
 	if err != nil {
 		return "", "", http.StatusBadRequest, err
 	}
-	if resource == "" {
-		resource = "index.html"
-	}
-	siteMeta, headFileErr := s.store.HeadSiteFile(ctx, slug, resource)
+	siteMeta, headFileErr := s.store.HeadSiteFile(ctx, slug, location.Path)
 	if headFileErr != nil {
 		if errors.Is(headFileErr, storage.ErrNotFound) {
 			return "", "", http.StatusNotFound, errors.New("site page not found")
 		}
 		return "", "", http.StatusInternalServerError, errors.New("internal error")
 	}
-	return resource, siteMeta.Version, http.StatusOK, nil
-}
-
-func normalizeCommentResource(value string) (string, error) {
-	value = strings.TrimSpace(strings.TrimPrefix(value, "/"))
-	if value == "" {
-		return "", nil
-	}
-	cleaned := path.Clean(value)
-	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
-		return "", errors.New("invalid site page path")
-	}
-	if len(cleaned) > 2048 {
-		return "", errors.New("site page path is too long")
-	}
-	return cleaned, nil
+	return location.String(), siteMeta.Version, http.StatusOK, nil
 }

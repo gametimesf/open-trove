@@ -98,8 +98,13 @@ For multi-page sites, returns the site viewer with index.html loaded in an ifram
 
 ### Navigate a multi-page site page
 GET /{slug}?page=path/to/page.html
-Loads a specific page within an uploaded multi-page site. The URL updates as you
-navigate, so any page can be linked or shared directly.
+Loads a specific page within an uploaded multi-page site. The page value is the
+page's location: its file path plus the query string it was opened with, so
+single-page apps that route with the query string (Storybook, docs sites,
+dashboards) link to the exact view: /{slug}?page=index.html?path=/story/button--primary.
+The URL updates as you navigate, including navigation that does not reload the
+page (history.pushState) and #fragment changes, so any view can be linked,
+reloaded or shared directly.
 
 ### Serve a site asset
 GET /{slug}/{path}
@@ -127,9 +132,10 @@ security boundary. Any identified writer can reply, resolve, or reopen.
 GET /api/artifacts/{slug}/comments
 
 Query parameters:
-- path (optional): Current page path inside a multi-page site, such as
-  index.html or reports/summary.html. The response includes threads for that
-  page plus whole-artifact threads.
+- path (optional): Current page location inside a multi-page site, such as
+  index.html, reports/summary.html or index.html?path=/story/button--primary
+  (URL-encode it). The response includes threads for that page plus
+  whole-artifact threads.
 - resolved (optional): open (default), include, or only.
 
 Headers:
@@ -139,15 +145,15 @@ Response:
 - threads: Newest-first array. Each item contains root and oldest-first replies.
 - open_thread_count: Number of open threads in the response.
 - current_version: Storage version of the current file or site page.
-- resource: Normalized multi-page site path, when applicable.
+- resource: Normalized multi-page site location, when applicable.
 
 Example:
 
     curl "$TROVE_BASE_URL/api/artifacts/my-report/comments" \
       -H "X-Trove-User-Email: you@example.com"
 
-Link to a thread with `/{slug}?comment={thread_id}` (add `&page={path}` for a
-site page): the viewer opens the comments sidebar on that thread.
+Link to a thread with `/{slug}?comment={thread_id}` (add `&page={location}` for
+a site page): the viewer opens the comments sidebar on that thread.
 
 ### Create a comment thread
 POST /api/artifacts/{slug}/comments
@@ -177,7 +183,11 @@ HTML element example:
       -H "Content-Type: application/json" \
       -d '{"body":"Make this chart larger.","anchor":{"type":"element","stable_id":"revenue-chart","selector":"[data-trove-id=\"revenue-chart\"]","label":"Revenue chart"}}'
 
-Multi-page site comments include the page in anchor.resource:
+Multi-page site comments include the page's location in anchor.resource: the
+file path, plus the page's query string when it has one
+(index.html?path=/story/button--primary). Each location is its own page for
+comments, and the path query parameter accepts a location too. Locations never
+include a #fragment; use anchor.container for that.
 
     {"body":"Clarify this heading.","anchor":{"type":"text","resource":"reports/summary.html","quote":{"exact":"Quarterly summary","prefix":"Results — ","suffix":" for FY26"}}}
 

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/gametimesf/open-trove/comments"
@@ -443,4 +445,70 @@ func TestCommentAPIListsAllSitePages(t *testing.T) {
 	if got := list("path=pricing.html&pages=all"); len(got.Threads) != 2 {
 		t.Fatalf("all pages = %d threads, want 2", len(got.Threads))
 	}
+}
+
+// Single-page apps show different views of one file through the query
+// string; each view is its own page for comments.
+func TestCommentAPISitePageLocations(t *testing.T) {
+	srv, store := newTestServer()
+	ctx := context.Background()
+	if err := store.PutSiteFile(ctx, "site", "index.html", bytes.NewBufferString("<h1>App</h1>"), "text/html; charset=utf-8"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutSiteManifest(ctx, "site", nil); err != nil {
+		t.Fatal(err)
+	}
+	e := newTestEcho(srv)
+	storyA := "index.html?path=/story/a--primary"
+	created := commentRequest(t, e, http.MethodPost, "/api/artifacts/site/comments",
+		`{"body":"story a","anchor":{"type":"file","resource":"`+storyA+`"}}`, testUserEmail, http.StatusCreated)
+	if created.Anchor.Resource != storyA {
+		t.Fatalf("anchor resource = %q, want %q", created.Anchor.Resource, storyA)
+	}
+	commentRequest(t, e, http.MethodPost, "/api/artifacts/site/comments",
+		`{"body":"plain","anchor":{"type":"file","resource":"index.html"}}`, testUserEmail, http.StatusCreated)
+
+	list := func(path string) CommentListResponse {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/artifacts/site/comments?path="+url.QueryEscape(path), nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d: %s", path, rec.Code, rec.Body.String())
+		}
+		var listed CommentListResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+			t.Fatal(err)
+		}
+		return listed
+	}
+	tests := []struct {
+		name, path, wantResource string
+		wantBodies               []string
+	}{
+		{name: "story a", path: storyA, wantResource: storyA, wantBodies: []string{"story a"}},
+		{name: "another story", path: "index.html?path=/story/b--primary", wantResource: "index.html?path=/story/b--primary"},
+		{name: "the file without a query", path: "index.html", wantResource: "index.html", wantBodies: []string{"plain"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := list(tt.path)
+			if got.Resource != tt.wantResource {
+				t.Fatalf("resource = %q, want %q", got.Resource, tt.wantResource)
+			}
+			bodies := make([]string, 0, len(got.Threads))
+			for _, thread := range got.Threads {
+				bodies = append(bodies, thread.Root.Body)
+			}
+			if strings.Join(bodies, ",") != strings.Join(tt.wantBodies, ",") {
+				t.Fatalf("threads = %v, want %v", bodies, tt.wantBodies)
+			}
+		})
+	}
+
+	replyPath := "/api/artifacts/site/comments/" + created.ID + "/replies?path=" + url.QueryEscape(storyA)
+	commentRequest(t, e, http.MethodPost, replyPath, `{"body":"reply"}`, testUserEmail, http.StatusCreated)
+	commentRequest(t, e, http.MethodPost, "/api/artifacts/site/comments",
+		`{"body":"missing file","anchor":{"type":"file","resource":"nope.html?path=/x"}}`, testUserEmail, http.StatusNotFound)
+	commentRequest(t, e, http.MethodPost, "/api/artifacts/site/comments",
+		`{"body":"fragment","anchor":{"type":"file","resource":"index.html#top"}}`, testUserEmail, http.StatusBadRequest)
 }
