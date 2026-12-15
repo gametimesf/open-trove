@@ -234,6 +234,17 @@ func manifestKey(userID string) string {
 	return "_users/" + userID + ".json"
 }
 
+// ownerManifestKey addresses the per-owner upload manifest. The email is
+// normalized and hashed so the key carries no address; it returns "" for an
+// empty or invalid email.
+func ownerManifestKey(ownerEmail string) string {
+	hash := OwnerHash(ownerEmail)
+	if hash == "" {
+		return ""
+	}
+	return "_owners/" + hash + ".json"
+}
+
 func siteManifestKey(siteSlug string) string {
 	return "_sites/" + siteSlug + ".json"
 }

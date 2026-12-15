@@ -27,6 +27,8 @@ func mountMCP(e *echo.Echo) error {
 		"/apple-touch-icon.png",
 		"/api/tokens",
 		"/api/tokens/*",
+		"/api/service-accounts",
+		"/api/service-accounts/*",
 		"/swagger/*",
 		"/_trove/*",
 		"/mcp",

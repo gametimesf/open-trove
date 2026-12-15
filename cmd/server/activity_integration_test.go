@@ -62,8 +62,16 @@ func TestMyTroveActivityEndToEnd(t *testing.T) {
 	viewer := newClient()
 	get(viewer, "/"+first)
 	get(viewer, "/"+site)
-	if html := get(viewer, "/mine"); strings.Count(html, "Uploaded by "+integrationUserEmail) != 2 {
-		t.Fatalf("cross-browser attribution missing: %s", html)
+	viewerHTML := get(viewer, "/mine")
+	if viewed := strings.Split(viewerHTML, "<h2>Recently Viewed</h2>")[1]; strings.Count(viewed, "Uploaded by "+integrationUserEmail) != 2 {
+		t.Fatalf("cross-browser attribution missing: %s", viewerHTML)
+	}
+	// The same email on a fresh browser also lists the uploads themselves.
+	uploads := strings.Split(strings.Split(viewerHTML, "<h2>My Uploads</h2>")[1], "<h2>Recently Viewed</h2>")[0]
+	for _, slug := range []string{first, site} {
+		if !strings.Contains(uploads, `href="/`+slug+`"`) {
+			t.Fatalf("owner upload %s missing from a fresh browser: %s", slug, uploads)
+		}
 	}
 	slugs := []string{first, site}
 	for i := range 2 {
@@ -95,7 +103,8 @@ func TestMyTroveActivityEndToEnd(t *testing.T) {
 	for err := range errs {
 		t.Error(err)
 	}
-	html := get(parallel, "/mine")
+	// These are the same email's own uploads, so they also appear under My Uploads.
+	html := strings.Split(get(parallel, "/mine"), "<h2>Recently Viewed</h2>")[1]
 	for _, slug := range slugs {
 		if strings.Count(html, `href="/`+slug+`"`) != 1 {
 			t.Errorf("concurrent view missing or duplicated: %s", slug)

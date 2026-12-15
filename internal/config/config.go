@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -61,6 +62,20 @@ type Auth struct {
 	EnforceOn        string           `yaml:"enforce_on"` // writes (default; "all" is not supported yet)
 	CloudflareAccess CloudflareAccess `yaml:"cloudflare_access"`
 	Tokens           Tokens           `yaml:"tokens"`
+	ServiceAccounts  ServiceAccounts  `yaml:"service_accounts"`
+}
+
+// DefaultServiceAccountDomain is the service account email domain when none is
+// configured. .invalid is reserved (RFC 2606), so it can't belong to a person.
+const DefaultServiceAccountDomain = "service-accounts.invalid"
+
+// ServiceAccounts enables named, non-human principals that people manage and
+// mint API keys for. See docs/service-accounts.md.
+type ServiceAccounts struct {
+	Enabled bool `yaml:"enabled"`
+	// Domain is the reserved email domain accounts act under. It defaults to
+	// service-accounts.invalid.
+	Domain string `yaml:"domain"`
 }
 
 // Tokens enables personal access tokens for API and MCP clients.
@@ -412,6 +427,39 @@ func (a *Auth) validate() error {
 	// Tokens are minted only from an identity-proxy session, so they need one.
 	if a.Tokens.Enabled && (a.Mode == "off" || !cf.Configured()) {
 		return fmt.Errorf("config: auth.tokens requires auth.mode shadow or enforce with cloudflare_access")
+	}
+	return a.ServiceAccounts.validate(a)
+}
+
+// serviceAccountDomainLabel matches one DNS label of the service account domain.
+var serviceAccountDomainLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`)
+
+func (sa *ServiceAccounts) validate(a *Auth) error {
+	sa.Domain = strings.ToLower(strings.TrimSpace(sa.Domain))
+	if sa.Domain == "" {
+		sa.Domain = DefaultServiceAccountDomain
+	}
+	labels := strings.Split(sa.Domain, ".")
+	valid := len(sa.Domain) <= 253 && len(labels) >= 2
+	for _, label := range labels {
+		valid = valid && len(label) <= 63 && serviceAccountDomainLabel.MatchString(label)
+	}
+	if !valid {
+		return fmt.Errorf("config: auth.service_accounts.domain must be a valid domain name with a dot")
+	}
+	if !sa.Enabled {
+		return nil
+	}
+	// Accounts are only meaningful with verified identity: managers sign in
+	// through the proxy and keys are personal access tokens.
+	if !a.Tokens.Enabled {
+		return fmt.Errorf("config: auth.service_accounts requires auth.tokens.enabled")
+	}
+	if !a.CloudflareAccess.Configured() {
+		return fmt.Errorf("config: auth.service_accounts requires auth.cloudflare_access")
+	}
+	if a.Mode == "off" {
+		return fmt.Errorf("config: auth.service_accounts requires auth.mode shadow or enforce")
 	}
 	return nil
 }

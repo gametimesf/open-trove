@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -138,5 +139,109 @@ func TestS3SiteAttributionRoundTrip(t *testing.T) {
 	var legacy SiteManifest
 	if err := json.NewDecoder(strings.NewReader(`{"entry":"index.html","file_count":1}`)).Decode(&legacy); err != nil || legacy.OwnerEmail != "" {
 		t.Fatalf("legacy=%+v err=%v", legacy, err)
+	}
+}
+
+func TestMergeUploads(t *testing.T) {
+	tests := []struct {
+		name  string
+		lists [][]ActivityRecord
+		want  map[string]string // slug -> At
+	}{
+		{name: "no lists"},
+		{name: "empty lists", lists: [][]ActivityRecord{nil, {}}},
+		{
+			name:  "disjoint",
+			lists: [][]ActivityRecord{{{Slug: "a", At: "2026-01-01T00:00:00Z"}}, {{Slug: "b", At: "2026-01-02T00:00:00Z"}}},
+			want:  map[string]string{"a": "2026-01-01T00:00:00Z", "b": "2026-01-02T00:00:00Z"},
+		},
+		{
+			name:  "same slug later list newer",
+			lists: [][]ActivityRecord{{{Slug: "a", At: "2026-01-01T00:00:00Z"}}, {{Slug: "a", At: "2026-01-03T00:00:00Z"}}},
+			want:  map[string]string{"a": "2026-01-03T00:00:00Z"},
+		},
+		{
+			name:  "same slug earlier list newer",
+			lists: [][]ActivityRecord{{{Slug: "a", At: "2026-01-03T00:00:00Z"}}, {{Slug: "a", At: "2026-01-01T00:00:00Z"}}},
+			want:  map[string]string{"a": "2026-01-03T00:00:00Z"},
+		},
+		{
+			name:  "duplicate within one list",
+			lists: [][]ActivityRecord{{{Slug: "a", At: "2026-01-01T00:00:00Z"}, {Slug: "a", At: "2026-01-02T00:00:00Z"}}},
+			want:  map[string]string{"a": "2026-01-02T00:00:00Z"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := MergeUploads(tt.lists...)
+			if len(got) != len(tt.want) {
+				t.Fatalf("got %+v, want %v", got, tt.want)
+			}
+			for _, r := range got {
+				if tt.want[r.Slug] != r.At {
+					t.Errorf("%s at = %s, want %s", r.Slug, r.At, tt.want[r.Slug])
+				}
+			}
+		})
+	}
+}
+
+func TestOwnedUploadsRoundTrip(t *testing.T) {
+	api := &manifestAPI{memoryS3API: newMemoryS3API()}
+	store := &s3Store{client: api, bucket: "test"}
+	ctx := t.Context()
+	if err := store.RecordOwnedUpload(ctx, "Owner@Example.com", ActivityRecord{Slug: "a", At: "2026-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	// An older replay must not move the time backwards.
+	if err := store.RecordOwnedUpload(ctx, "owner@example.com", ActivityRecord{Slug: "a", At: "2025-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordOwnedUpload(ctx, "", ActivityRecord{Slug: "ignored"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.ListOwnedUploads(ctx, "OWNER@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].At != "2026-01-01T00:00:00Z" || api.puts != 2 {
+		t.Fatalf("got %+v writes=%d", got, api.puts)
+	}
+	if none, err := store.ListOwnedUploads(ctx, ""); err != nil || len(none) != 0 {
+		t.Fatalf("empty email listed %+v err=%v", none, err)
+	}
+}
+
+func TestOwnedUploadStampsMissingTime(t *testing.T) {
+	store := &s3Store{client: &manifestAPI{memoryS3API: newMemoryS3API()}, bucket: "test"}
+	if err := store.RecordOwnedUpload(t.Context(), "owner@example.com", ActivityRecord{Slug: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := store.ListOwnedUploads(t.Context(), "owner@example.com")
+	if _, err := time.Parse(time.RFC3339Nano, got[0].At); err != nil {
+		t.Fatalf("At = %q: %v", got[0].At, err)
+	}
+}
+
+func TestOwnedUploadConflictPreservesConcurrentWrite(t *testing.T) {
+	api := &manifestAPI{memoryS3API: newMemoryS3API(), data: []byte(`{"uploads":[]}`), revision: 1}
+	api.concurrent = []byte(`{"uploads":[{"slug":"concurrent","at":"2026-01-01T00:00:00Z"}]}`)
+	store := &s3Store{client: api, bucket: "test"}
+	if err := store.RecordOwnedUpload(t.Context(), "owner@example.com", ActivityRecord{Slug: "new", At: "2026-01-02T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := store.ListOwnedUploads(t.Context(), "owner@example.com")
+	if len(got) != 2 || api.puts != 2 {
+		t.Fatalf("lost concurrent upload: %+v writes=%d", got, api.puts)
+	}
+}
+
+func TestOwnerManifestKeyHidesEmail(t *testing.T) {
+	key := ownerManifestKey("Owner@Example.com")
+	if !strings.HasPrefix(key, "_owners/") || strings.Contains(strings.ToLower(key), "owner@") || key != ownerManifestKey("owner@example.com") {
+		t.Fatalf("key = %q", key)
+	}
+	if ownerManifestKey("not-an-email") != "" {
+		t.Fatal("invalid email produced a key")
 	}
 }
