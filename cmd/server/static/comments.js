@@ -53,6 +53,16 @@
     return String(body.dataset.troveResource || "").replace(/^\/+/, "");
   }
 
+  // arrivedAt reports whether the page that loaded after navigating to a
+  // thread's resource is that resource. Opening a page without a query
+  // string can land on another view of the same file, because single-page
+  // apps pick a view as soon as the bare file opens (Storybook does).
+  function arrivedAt(resource) {
+    const current = resourcePath();
+    if (resource === current) return true;
+    return siteViewer && resource.indexOf("?") < 0 && current.split("?")[0] === resource;
+  }
+
   function fileAnchor() {
     return {type: "file", resource: resourcePath()};
   }
@@ -861,9 +871,11 @@
   // focusComment shows a thread's target: it opens the right site page,
   // reveals the containing panel, then scrolls to and highlights the target.
   // It resolves to whether the target was found.
-  async function focusComment(comment) {
+  // arrived is set once the viewer has opened the thread's page, so the
+  // target is focused where the page landed instead of navigating again.
+  async function focusComment(comment, arrived) {
     const anchor = comment.anchor || {type: "file"};
-    if (siteViewer && anchor.resource && anchor.resource !== resourcePath() && window.TroveSiteViewer) {
+    if (!arrived && siteViewer && anchor.resource && anchor.resource !== resourcePath() && window.TroveSiteViewer) {
       pendingFocus = comment;
       window.TroveSiteViewer.navigate(anchor.resource, anchor.container ? encodeURIComponent(anchor.container) : "");
       return true;
@@ -959,12 +971,12 @@
     selectFile();
     loadThreads().then(() => {
       openLinkedThread();
-      if (pendingFocus && pendingFocus.anchor && pendingFocus.anchor.resource === resourcePath()) {
+      if (pendingFocus && pendingFocus.anchor && arrivedAt(pendingFocus.anchor.resource || "")) {
         const comment = pendingFocus;
         pendingFocus = null;
         highlightedThread = comment.id;
         renderThreads();
-        whenContentReady(() => focusComment(comment));
+        whenContentReady(() => focusComment(comment, true));
       }
     });
     attachFrames();

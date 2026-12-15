@@ -85,8 +85,9 @@
   }
 
   // sync mirrors the framed page into the viewer URL and the Open link, and
-  // tells comments.js when the location (not just the #fragment) changed.
-  function sync() {
+  // tells comments.js when the location (not just the #fragment) changed or,
+  // with loaded, when a new document loaded.
+  function sync(loaded) {
     let location;
     let hash;
     try {
@@ -101,7 +102,7 @@
       history.replaceState(history.state, "", next);
     }
     if (openLink) openLink.href = base + frameURL(location, hash);
-    if (location === reported) return;
+    if (location === reported && loaded !== true) return;
     reported = location;
     body.dataset.troveResource = location;
     window.dispatchEvent(new CustomEvent("trove:resource-change", {detail: {resource: location}}));
@@ -150,7 +151,7 @@
     try {
       watch(frame.contentWindow);
     } catch (_error) {}
-    sync();
+    sync(true);
   });
 
   const requested = cleanLocation(new URLSearchParams(window.location.search).get("page")) || entryPage;
