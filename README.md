@@ -67,6 +67,15 @@ access tokens) are configured under `auth`; see
 signed-in users create personal access tokens on My Trove and send them as
 `Authorization: Bearer trv_...`.
 
+With `auth.service_accounts.enabled`, a signed-in person can create a named
+service account for a job or a team, add other managers, and mint API keys that
+act as the account (`<name>@service-accounts.invalid` by default). Its uploads
+are owned by the account. Keys use the same `Bearer trv_...` header and can't
+manage accounts or keys. Accounts need `auth.tokens`, `cloudflare_access` and
+`shadow` or `enforce` mode. This step ships the API under
+`/api/service-accounts`; the My Trove UI follows. See
+[`docs/service-accounts.md`](docs/service-accounts.md).
+
 ```bash
 export TROVE_BASE_URL=http://localhost:8080
 export TROVE_USER_EMAIL=you@example.com
@@ -150,6 +159,9 @@ auth:
     audience: "" # Access application AUD tag
   tokens:
     enabled: false # personal access tokens; needs shadow/enforce + cloudflare_access
+  service_accounts:
+    enabled: false # named accounts with manager-minted keys; needs tokens (docs/service-accounts.md)
+    domain: "service-accounts.invalid" # reserved email domain accounts act under
 
 # Optional: Slack app (comment DMs, link previews). See docs/slack.md.
 # Tokens come only from SLACK_BOT_TOKEN and SLACK_APP_TOKEN.

@@ -44,9 +44,14 @@ func requestIdentityMiddleware(resolver *auth.Resolver) echo.MiddlewareFunc {
 				source = string(d.Principal.Source)
 			}
 			log.Printf(
-				"INFO  request identity method=%s path=%q user_email=%q source=%s verified_email=%q mismatch=%t",
-				req.Method, req.URL.Path, d.Principal.Email, source, d.Verified.Email, d.Mismatch,
+				"INFO  request identity method=%s path=%q user_email=%q source=%s principal_kind=%s verified_email=%q mismatch=%t",
+				req.Method, req.URL.Path, d.Principal.Email, source, principalKindLabel(d.Principal), d.Verified.Email, d.Mismatch,
 			)
+			if d.AssertedReserved {
+				log.Printf("WARN  asserted email in service account domain ignored method=%s path=%q", req.Method, req.URL.Path)
+				// Don't leave the ignored value in the header for mounted handlers.
+				req.Header.Del(troveUserEmailHeader)
+			}
 			if d.VerifyErr != nil {
 				log.Printf("WARN  identity verification failed method=%s path=%q mode=%s reason=%s",
 					req.Method, req.URL.Path, resolver.Mode(), auth.Reason(d.VerifyErr))
@@ -84,28 +89,53 @@ func requestIdentityMiddleware(resolver *auth.Resolver) echo.MiddlewareFunc {
 	}
 }
 
-// newIdentityResolver builds the request identity resolver, and the token
-// service when tokens are enabled, from configuration. Off mode with no
+// principalKindLabel names a principal's kind for logs; anonymous requests
+// have none.
+func principalKindLabel(p auth.Principal) string {
+	if p.Kind == "" {
+		return "none"
+	}
+	return string(p.Kind)
+}
+
+// identityServices are the verified-identity services built from configuration.
+// Tokens and ServiceAccounts are nil when disabled.
+type identityServices struct {
+	Resolver        *auth.Resolver
+	Tokens          *auth.TokenService
+	ServiceAccounts *auth.ServiceAccountService
+}
+
+// newIdentityResolver builds the request identity resolver, and the token and
+// service account services when enabled, from configuration. Off mode with no
 // verified source reproduces asserted-only attribution.
-func newIdentityResolver(ctx context.Context, cfg config.Auth, tokenRepo auth.TokenRepository) (*auth.Resolver, *auth.TokenService, error) {
+func newIdentityResolver(ctx context.Context, cfg config.Auth, tokenRepo auth.TokenRepository, accountRepo auth.ServiceAccountRepository) (identityServices, error) {
 	var sources auth.Sources
 	if cfg.CloudflareAccess.Configured() {
 		verifier, err := auth.NewCloudflareAccess(ctx, cfg.CloudflareAccess.TeamDomain, cfg.CloudflareAccess.Audience)
 		if err != nil {
-			return nil, nil, fmt.Errorf("configuring cloudflare access: %w", err)
+			return identityServices{}, fmt.Errorf("configuring cloudflare access: %w", err)
 		}
 		sources.Proxy = verifier
 	}
-	var tokens *auth.TokenService
+	services := identityServices{}
 	if cfg.Tokens.Enabled {
-		tokens = auth.NewTokenService(tokenRepo)
-		sources.Tokens = tokens
+		services.Tokens = auth.NewTokenService(tokenRepo)
+		sources.Tokens = services.Tokens
+	}
+	if cfg.ServiceAccounts.Enabled {
+		if services.Tokens == nil {
+			return identityServices{}, fmt.Errorf("configuring service accounts: %w: tokens are required", auth.ErrInvalidConfig)
+		}
+		services.ServiceAccounts = auth.NewServiceAccountService(accountRepo, services.Tokens, cfg.ServiceAccounts.Domain)
+		sources.ServiceAccountDomain = services.ServiceAccounts.Domain()
 	}
 	resolver, err := auth.NewResolver(auth.Mode(cfg.Mode), auth.EnforceOn(cfg.EnforceOn), sources)
 	if err != nil {
-		return nil, nil, fmt.Errorf("configuring identity resolver: %w", err)
+		return identityServices{}, fmt.Errorf("configuring identity resolver: %w", err)
 	}
-	return resolver, tokens, nil
+	services.Resolver = resolver
+	return services, nil
 }
 
 // bearerTroveToken returns a Trove personal access token from the

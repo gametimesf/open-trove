@@ -55,7 +55,7 @@ func (s *server) handleCreateToken(c echo.Context) error {
 		log.Printf("ERROR creating token user_email=%q: %v", verifiedPrincipal(c).Email, err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "creating token failed"})
 	}
-	log.Printf("INFO  token created user_email=%q token_id=%s expires_at=%s", token.OwnerEmail, token.DisplayID(), token.ExpiresAt.Format(time.RFC3339))
+	log.Printf("INFO  token created user_email=%q kind=%s created_by=%q token_id=%s expires_at=%s", token.OwnerEmail, auth.PrincipalKindUser, token.CreatedBy, token.DisplayID(), token.ExpiresAt.Format(time.RFC3339))
 	return c.JSON(http.StatusCreated, createTokenResponse{tokenResponse: toTokenResponse(token), Token: plaintext})
 }
 

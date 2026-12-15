@@ -181,3 +181,87 @@ func TestNormalizeEmail(t *testing.T) {
 		}
 	}
 }
+
+func TestResolvePrincipalKind(t *testing.T) {
+	const domain = "service-accounts.invalid"
+	user := stubVerifier{token: "user", email: "ana@example.com"}
+	bot := stubVerifier{token: "bot", email: "ci@" + domain}
+
+	tests := []struct {
+		name     string
+		mode     Mode
+		sources  Sources
+		creds    Credentials
+		wantKind PrincipalKind
+	}{
+		{name: "token for a person", mode: ModeEnforce, sources: Sources{Tokens: user, ServiceAccountDomain: domain}, creds: Credentials{BearerToken: "user"}, wantKind: PrincipalKindUser},
+		{name: "token for a service account", mode: ModeEnforce, sources: Sources{Tokens: bot, ServiceAccountDomain: domain}, creds: Credentials{BearerToken: "bot"}, wantKind: PrincipalKindServiceAccount},
+		{name: "service account token in shadow with no asserted email", mode: ModeShadow, sources: Sources{Tokens: bot, ServiceAccountDomain: domain}, creds: Credentials{BearerToken: "bot"}, wantKind: PrincipalKindServiceAccount},
+		{name: "proxy session for a person", mode: ModeEnforce, sources: Sources{Proxy: user, ServiceAccountDomain: domain}, creds: Credentials{ProxyJWT: "user"}, wantKind: PrincipalKindUser},
+		{name: "domain unset means everyone is a user", mode: ModeEnforce, sources: Sources{Tokens: bot}, creds: Credentials{BearerToken: "bot"}, wantKind: PrincipalKindUser},
+		{name: "asserted email is a user", mode: ModeOff, sources: Sources{ServiceAccountDomain: domain}, creds: Credentials{AssertedEmail: "ana@example.com"}, wantKind: PrincipalKindUser},
+		{name: "anonymous has no kind", mode: ModeOff, sources: Sources{ServiceAccountDomain: domain}, creds: Credentials{}, wantKind: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := NewResolver(tt.mode, EnforceWrites, tt.sources)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := r.Resolve(context.Background(), tt.creds, true).Principal.Kind; got != tt.wantKind {
+				t.Fatalf("Kind = %q, want %q", got, tt.wantKind)
+			}
+		})
+	}
+}
+
+// TestResolveIgnoresAssertedServiceAccountEmail checks that nobody can act as
+// an account by claiming its address: the asserted value is dropped in every
+// mode, as if it had not been sent.
+func TestResolveIgnoresAssertedServiceAccountEmail(t *testing.T) {
+	const domain = "service-accounts.invalid"
+	const botEmail = "ci@" + domain
+	good := stubVerifier{token: "good", email: "verified@example.com"}
+	bot := stubVerifier{token: "bot", email: botEmail}
+
+	tests := []struct {
+		name         string
+		mode         Mode
+		sources      Sources
+		creds        Credentials
+		wantEmail    string
+		wantSource   Source
+		wantMismatch bool
+		wantDeny     error
+	}{
+		{name: "off", mode: ModeOff, sources: Sources{ServiceAccountDomain: domain}, creds: Credentials{AssertedEmail: botEmail}},
+		{name: "shadow without verified", mode: ModeShadow, sources: Sources{Proxy: good, ServiceAccountDomain: domain}, creds: Credentials{AssertedEmail: botEmail}},
+		{name: "shadow falls back to the verified email", mode: ModeShadow, sources: Sources{Proxy: good, ServiceAccountDomain: domain}, creds: Credentials{ProxyJWT: "good", AssertedEmail: botEmail}, wantEmail: "verified@example.com", wantSource: SourceProxyJWT},
+		{name: "enforce write without credential is denied", mode: ModeEnforce, sources: Sources{Proxy: good, ServiceAccountDomain: domain}, creds: Credentials{AssertedEmail: botEmail}, wantDeny: ErrMissingCredential},
+		{name: "enforce uses the verified email", mode: ModeEnforce, sources: Sources{Proxy: good, ServiceAccountDomain: domain}, creds: Credentials{ProxyJWT: "good", AssertedEmail: botEmail}, wantEmail: "verified@example.com", wantSource: SourceProxyJWT},
+		{name: "a real account key still acts as the account", mode: ModeShadow, sources: Sources{Tokens: bot, ServiceAccountDomain: domain}, creds: Credentials{BearerToken: "bot", AssertedEmail: botEmail}, wantEmail: botEmail, wantSource: SourceToken},
+		{name: "domain unset leaves asserted emails alone", mode: ModeOff, sources: Sources{}, creds: Credentials{AssertedEmail: botEmail}, wantEmail: botEmail, wantSource: SourceAsserted},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := NewResolver(tt.mode, EnforceWrites, tt.sources)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := r.Resolve(context.Background(), tt.creds, true)
+			if !errors.Is(d.Deny, tt.wantDeny) {
+				t.Fatalf("Deny = %v, want %v", d.Deny, tt.wantDeny)
+			}
+			if d.Principal.Email != tt.wantEmail || d.Principal.Source != tt.wantSource {
+				t.Fatalf("principal = %+v, want email %q source %q", d.Principal, tt.wantEmail, tt.wantSource)
+			}
+			if d.Mismatch {
+				t.Fatal("an ignored asserted email must not count as a mismatch")
+			}
+			wantReserved := tt.sources.ServiceAccountDomain != "" && tt.creds.AssertedEmail != ""
+			if d.AssertedReserved != wantReserved {
+				t.Fatalf("AssertedReserved = %t, want %t", d.AssertedReserved, wantReserved)
+			}
+		})
+	}
+}

@@ -27,6 +27,7 @@ var (
 type Store interface {
 	comments.Repository
 	auth.TokenRepository
+	auth.ServiceAccountRepository
 	preview.CardRepository
 	intake.VerdictCache
 

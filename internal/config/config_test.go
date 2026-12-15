@@ -346,6 +346,18 @@ func TestValidateAuth(t *testing.T) {
 		{name: "tokens with shadow and cloudflare", auth: Auth{Mode: "shadow", CloudflareAccess: cf, Tokens: Tokens{Enabled: true}}, wantMode: "shadow", wantEnforceOn: "writes"},
 		{name: "tokens require non-off mode", auth: Auth{Mode: "off", CloudflareAccess: cf, Tokens: Tokens{Enabled: true}}, wantErr: true},
 		{name: "tokens require cloudflare", auth: Auth{Mode: "off", Tokens: Tokens{Enabled: true}}, wantErr: true},
+		{name: "service accounts with tokens and shadow", auth: Auth{Mode: "shadow", CloudflareAccess: cf, Tokens: Tokens{Enabled: true}, ServiceAccounts: ServiceAccounts{Enabled: true}}, wantMode: "shadow", wantEnforceOn: "writes"},
+		{name: "service accounts with tokens and enforce", auth: Auth{Mode: "enforce", CloudflareAccess: cf, Tokens: Tokens{Enabled: true}, ServiceAccounts: ServiceAccounts{Enabled: true, Domain: "bots.example.com"}}, wantMode: "enforce", wantEnforceOn: "writes"},
+		{name: "service accounts require tokens", auth: Auth{Mode: "shadow", CloudflareAccess: cf, ServiceAccounts: ServiceAccounts{Enabled: true}}, wantErr: true},
+		{name: "service accounts require cloudflare", auth: Auth{Mode: "off", Tokens: Tokens{Enabled: false}, ServiceAccounts: ServiceAccounts{Enabled: true}}, wantErr: true},
+		{name: "service accounts require non-off mode", auth: Auth{Mode: "off", CloudflareAccess: cf, ServiceAccounts: ServiceAccounts{Enabled: true}}, wantErr: true},
+		{name: "disabled service accounts need nothing", auth: Auth{ServiceAccounts: ServiceAccounts{Enabled: false}}, wantMode: "off", wantEnforceOn: "writes"},
+		{name: "domain without a dot", auth: Auth{ServiceAccounts: ServiceAccounts{Domain: "localhost"}}, wantErr: true},
+		{name: "domain with an address", auth: Auth{ServiceAccounts: ServiceAccounts{Domain: "bot@example.com"}}, wantErr: true},
+		{name: "domain with a scheme", auth: Auth{ServiceAccounts: ServiceAccounts{Domain: "https://example.com"}}, wantErr: true},
+		{name: "domain with an empty label", auth: Auth{ServiceAccounts: ServiceAccounts{Domain: "bots..example.com"}}, wantErr: true},
+		{name: "domain with a leading hyphen", auth: Auth{ServiceAccounts: ServiceAccounts{Domain: "-bots.example.com"}}, wantErr: true},
+		{name: "domain with whitespace inside", auth: Auth{ServiceAccounts: ServiceAccounts{Domain: "bots example.com"}}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -364,6 +376,13 @@ func TestValidateAuth(t *testing.T) {
 			}
 			if cfg.Auth.Mode != tt.wantMode || cfg.Auth.EnforceOn != tt.wantEnforceOn {
 				t.Errorf("auth = %+v, want mode %q enforce_on %q", cfg.Auth, tt.wantMode, tt.wantEnforceOn)
+			}
+			wantDomain := tt.auth.ServiceAccounts.Domain
+			if wantDomain == "" {
+				wantDomain = DefaultServiceAccountDomain
+			}
+			if cfg.Auth.ServiceAccounts.Domain != wantDomain {
+				t.Errorf("service account domain = %q, want %q", cfg.Auth.ServiceAccounts.Domain, wantDomain)
 			}
 		})
 	}
@@ -385,9 +404,39 @@ auth:
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	want := Auth{Mode: "shadow", EnforceOn: "writes", CloudflareAccess: CloudflareAccess{TeamDomain: "team.example.com", Audience: "aud-tag"}}
+	want := Auth{
+		Mode: "shadow", EnforceOn: "writes",
+		CloudflareAccess: CloudflareAccess{TeamDomain: "team.example.com", Audience: "aud-tag"},
+		ServiceAccounts:  ServiceAccounts{Domain: DefaultServiceAccountDomain},
+	}
 	if cfg.Auth != want {
 		t.Errorf("auth = %+v, want %+v", cfg.Auth, want)
+	}
+}
+
+func TestLoadServiceAccountsFromYAML(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "trove.yaml", `
+auth:
+  mode: enforce
+  cloudflare_access:
+    team_domain: team.example.com
+    audience: aud-tag
+  tokens:
+    enabled: true
+  service_accounts:
+    enabled: true
+    domain: " Bots.Example.com "
+`)
+	origDir := chdir(t, dir)
+	defer os.Chdir(origDir)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if want := (ServiceAccounts{Enabled: true, Domain: "bots.example.com"}); cfg.Auth.ServiceAccounts != want {
+		t.Errorf("service accounts = %+v, want %+v", cfg.Auth.ServiceAccounts, want)
 	}
 }
 

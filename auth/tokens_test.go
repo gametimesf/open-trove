@@ -269,3 +269,61 @@ func TestResolveBearerToken(t *testing.T) {
 		})
 	}
 }
+
+func TestTokenCreatedBy(t *testing.T) {
+	ctx := context.Background()
+	now := testNow
+	svc, repo := newTestTokenService(&now)
+	svc.random = &countingReader{}
+
+	_, personal, err := svc.Create(ctx, proxyUser, "laptop", 0)
+	if err != nil || personal.CreatedBy != proxyUser.Email || personal.OwnerEmail != proxyUser.Email {
+		t.Fatalf("personal token = %+v, %v; want created_by and owner the minter", personal, err)
+	}
+
+	_, account, err := svc.CreateFor(ctx, proxyUser, "bot@service-accounts.invalid", "pipeline", 0)
+	if err != nil || account.OwnerEmail != "bot@service-accounts.invalid" || account.CreatedBy != proxyUser.Email {
+		t.Fatalf("account key = %+v, %v; want owner the account and created_by the minter", account, err)
+	}
+
+	// Account keys are indexed under the account, so a person's own list
+	// never includes them.
+	list, err := svc.List(ctx, proxyUser)
+	if err != nil || len(list) != 1 || list[0].ID != personal.ID {
+		t.Fatalf("personal List = %+v, %v; want only the personal token", list, err)
+	}
+	keys, err := svc.ListFor(ctx, proxyUser, "bot@service-accounts.invalid")
+	if err != nil || len(keys) != 1 || keys[0].ID != account.ID {
+		t.Fatalf("ListFor = %+v, %v", keys, err)
+	}
+
+	// Revoke only reaches the caller's own tokens.
+	if err := svc.Revoke(ctx, proxyUser, account.ID); !errors.Is(err, ErrTokenNotFound) {
+		t.Fatalf("personal Revoke of account key error = %v, want ErrTokenNotFound", err)
+	}
+	if len(repo.tokens) != 2 {
+		t.Fatalf("%d tokens, want 2", len(repo.tokens))
+	}
+
+	for name, minter := range map[string]Principal{"token": tokenUser, "asserted": assertedUser} {
+		if _, _, err := svc.CreateFor(ctx, minter, "bot@service-accounts.invalid", "x", 0); !errors.Is(err, ErrSessionRequired) {
+			t.Errorf("CreateFor as %s error = %v, want ErrSessionRequired", name, err)
+		}
+	}
+}
+
+func TestTokenRecordWithoutCreatedByStillVerifies(t *testing.T) {
+	ctx := context.Background()
+	now := testNow
+	svc, repo := newTestTokenService(&now)
+	plaintext, token, err := svc.Create(ctx, proxyUser, "old", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A record written before created_by existed.
+	token.CreatedBy = ""
+	repo.tokens[token.ID] = token
+	if owner, err := svc.Verify(ctx, plaintext); err != nil || owner != proxyUser.Email {
+		t.Fatalf("Verify = %q, %v", owner, err)
+	}
+}

@@ -52,6 +52,8 @@ type server struct {
 	identity *auth.Resolver
 	// tokens issues and verifies personal access tokens; nil when disabled.
 	tokens *auth.TokenService
+	// serviceAccounts manages service accounts and their keys; nil when disabled.
+	serviceAccounts *auth.ServiceAccountService
 }
 
 type shareURLRule struct {

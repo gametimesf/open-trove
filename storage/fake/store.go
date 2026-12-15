@@ -34,6 +34,7 @@ type Store struct {
 	owned     map[string]*storage.UserManifest // keyed by storage.OwnerHash
 	comments  map[string][]comments.Comment
 	tokens    map[string]auth.Token
+	accounts  map[string]auth.ServiceAccount
 	cards     map[string]preview.Card
 	verdicts  map[string]struct{}
 }
@@ -46,6 +47,7 @@ func NewStore() *Store {
 		owned:     make(map[string]*storage.UserManifest),
 		comments:  make(map[string][]comments.Comment),
 		tokens:    make(map[string]auth.Token),
+		accounts:  make(map[string]auth.ServiceAccount),
 		cards:     make(map[string]preview.Card),
 		verdicts:  make(map[string]struct{}),
 	}
