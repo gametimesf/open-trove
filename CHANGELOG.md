@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.17.0](https://github.com/gametimesf/open-trove/compare/open-trove-v1.16.0...open-trove-v1.17.0) (2026-12-15)
+
+
+### Features
+
+* site links and comments follow single-page app views ([#67](https://github.com/gametimesf/open-trove/issues/67)) ([4b7fc6c](https://github.com/gametimesf/open-trove/commit/4b7fc6c58b8a4a9a9dc12da4b43adb238599b8fc))
+
+
+### Bug Fixes
+
+* **deps:** bump golang.org/x/net to v0.64.0 for GO-2026-7052 ([#66](https://github.com/gametimesf/open-trove/issues/66)) ([ec8fdd3](https://github.com/gametimesf/open-trove/commit/ec8fdd32f2550ae0d0ddb8ea201f8beee48626ac))
+* focus older comments when their page opens on another view ([#69](https://github.com/gametimesf/open-trove/issues/69)) ([cd19f6e](https://github.com/gametimesf/open-trove/commit/cd19f6e9adf36a2228747ca9c9f63d3f69abfd44))
+
 ## [1.16.0](https://github.com/gametimesf/open-trove/compare/open-trove-v1.15.0...open-trove-v1.16.0) (2026-12-09)
 
 
