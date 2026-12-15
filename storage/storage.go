@@ -37,6 +37,12 @@ type Store interface {
 	RecordUpload(ctx context.Context, userID string, record ActivityRecord) error
 	RecordView(ctx context.Context, userID string, record ActivityRecord) error
 	GetManifest(ctx context.Context, userID string) (*UserManifest, error)
+	// RecordOwnedUpload adds an upload to the manifest keyed by the owner's
+	// email, so it is listed no matter which client uploaded it. An empty
+	// email is a no-op. A record with no At is stamped with the current time.
+	RecordOwnedUpload(ctx context.Context, ownerEmail string, record ActivityRecord) error
+	// ListOwnedUploads returns the uploads recorded for the owner's email.
+	ListOwnedUploads(ctx context.Context, ownerEmail string) ([]ActivityRecord, error)
 
 	// Site (multi-file) operations
 	PutSiteFile(ctx context.Context, siteSlug, path string, body io.Reader, contentType string) error

@@ -207,3 +207,29 @@ func TestPutIfMatch(t *testing.T) {
 		t.Fatalf("current version: %v", err)
 	}
 }
+
+func TestOwnedUploadsParity(t *testing.T) {
+	store := NewStore()
+	ctx := context.Background()
+
+	if err := store.RecordOwnedUpload(ctx, "Owner@Example.com", storage.ActivityRecord{Slug: "a", At: "2026-01-02T00:00:00Z"}); err != nil {
+		t.Fatalf("RecordOwnedUpload: %v", err)
+	}
+	// Older replay keeps the newer time; empty email is a no-op.
+	if err := store.RecordOwnedUpload(ctx, "owner@example.com", storage.ActivityRecord{Slug: "a", At: "2026-01-01T00:00:00Z"}); err != nil {
+		t.Fatalf("RecordOwnedUpload: %v", err)
+	}
+	if err := store.RecordOwnedUpload(ctx, "", storage.ActivityRecord{Slug: "ignored"}); err != nil {
+		t.Fatalf("RecordOwnedUpload empty: %v", err)
+	}
+	got, err := store.ListOwnedUploads(ctx, "OWNER@example.com")
+	if err != nil {
+		t.Fatalf("ListOwnedUploads: %v", err)
+	}
+	if len(got) != 1 || got[0].At != "2026-01-02T00:00:00Z" {
+		t.Fatalf("got %+v", got)
+	}
+	if other, _ := store.ListOwnedUploads(ctx, "other@example.com"); len(other) != 0 {
+		t.Fatalf("other owner saw %+v", other)
+	}
+}

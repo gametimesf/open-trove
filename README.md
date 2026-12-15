@@ -32,12 +32,27 @@ survive container restarts.
 
 ## Identity and access
 
-My Trove history is scoped to the browser's `trove_id` cookie, not the entered
-email. Recently Viewed includes your own files and sites, ordered by last view;
-background assets and raw downloads do not create visits. Rows show uploader
-attribution when available, or "unknown" for older artifacts without it. Activity
-writes use bounded conditional S3 updates; loading failures are shown as errors
-rather than an empty history. No identity linking or history backfill is performed.
+My Uploads lists every artifact recorded for your email, no matter which client
+uploaded it (browser, CLI, API, or MCP), merged with uploads from this browser's
+`trove_id` cookie. Each upload is also written to an owner manifest at
+`_owners/<sha256 of lowercased email>.json`. Under `auth.mode: enforce` only a
+verified email (identity-proxy JWT or personal access token) selects that list;
+an asserted email is ignored there. Under `off` and `shadow` the resolved email
+is used, so anyone who enters an address can see that address's upload list.
+Recently Viewed stays scoped to the browser's `trove_id` cookie. It includes your
+own files and sites, ordered by last view; background assets and raw downloads do
+not create visits. Rows show uploader attribution when available, or "unknown"
+for older artifacts without it. Activity writes use bounded conditional S3
+updates; loading failures are shown as errors rather than an empty history.
+
+Artifacts uploaded before owner manifests existed are added by a one-time
+backfill. It defaults to a dry run that prints counts per owner hash (never
+emails); `-apply` writes, and re-runs are idempotent:
+
+```bash
+go run ./cmd/backfill-owners --bucket <bucket>          # dry run
+go run ./cmd/backfill-owners --bucket <bucket> -apply   # write
+```
 
 Trove's built-in identity is intentionally **attribution, not authentication**.
 The browser asks for an email once, stores it locally, and sends
@@ -273,6 +288,7 @@ Trove keeps the established S3 object layout:
 - site manifests at `_sites/<slug>.json`
 - site files at `<slug>/<path>`
 - browser activity at `_users/<id>.json`
+- per-owner upload lists at `_owners/<hash>.json`
 - comments at `_comments/<slug>/<id>.json`
 - allowed intake verdicts at `_intake/<hash>` (empty markers)
 
