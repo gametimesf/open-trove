@@ -32,12 +32,27 @@ survive container restarts.
 
 ## Identity and access
 
-My Trove history is scoped to the browser's `trove_id` cookie, not the entered
-email. Recently Viewed includes your own files and sites, ordered by last view;
-background assets and raw downloads do not create visits. Rows show uploader
-attribution when available, or "unknown" for older artifacts without it. Activity
-writes use bounded conditional S3 updates; loading failures are shown as errors
-rather than an empty history. No identity linking or history backfill is performed.
+My Uploads lists every artifact recorded for your email, no matter which client
+uploaded it (browser, CLI, API, or MCP), merged with uploads from this browser's
+`trove_id` cookie. Each upload is also written to an owner manifest at
+`_owners/<sha256 of lowercased email>.json`. Under `auth.mode: enforce` only a
+verified email (identity-proxy JWT or personal access token) selects that list;
+an asserted email is ignored there. Under `off` and `shadow` the resolved email
+is used, so anyone who enters an address can see that address's upload list.
+Recently Viewed stays scoped to the browser's `trove_id` cookie. It includes your
+own files and sites, ordered by last view; background assets and raw downloads do
+not create visits. Rows show uploader attribution when available, or "unknown"
+for older artifacts without it. Activity writes use bounded conditional S3
+updates; loading failures are shown as errors rather than an empty history.
+
+Artifacts uploaded before owner manifests existed are added by a one-time
+backfill. It defaults to a dry run that prints counts per owner hash (never
+emails); `-apply` writes, and re-runs are idempotent:
+
+```bash
+go run ./cmd/backfill-owners --bucket <bucket>          # dry run
+go run ./cmd/backfill-owners --bucket <bucket> -apply   # write
+```
 
 Trove's built-in identity is intentionally **attribution, not authentication**.
 The browser asks for an email once, stores it locally, and sends
@@ -51,6 +66,15 @@ access tokens) are configured under `auth`; see
 [`docs/authentication.md`](docs/authentication.md). With `auth.tokens.enabled`,
 signed-in users create personal access tokens on My Trove and send them as
 `Authorization: Bearer trv_...`.
+
+With `auth.service_accounts.enabled`, a signed-in person can create a named
+service account for a job or a team, add other managers, and mint API keys that
+act as the account (`<name>@service-accounts.invalid` by default). Its uploads
+are owned by the account. Keys use the same `Bearer trv_...` header and can't
+manage accounts or keys. Accounts need `auth.tokens`, `cloudflare_access` and
+`shadow` or `enforce` mode. This step ships the API under
+`/api/service-accounts`; the My Trove UI follows. See
+[`docs/service-accounts.md`](docs/service-accounts.md).
 
 ```bash
 export TROVE_BASE_URL=http://localhost:8080
@@ -135,6 +159,9 @@ auth:
     audience: "" # Access application AUD tag
   tokens:
     enabled: false # personal access tokens; needs shadow/enforce + cloudflare_access
+  service_accounts:
+    enabled: false # named accounts with manager-minted keys; needs tokens (docs/service-accounts.md)
+    domain: "service-accounts.invalid" # reserved email domain accounts act under
 
 # Optional: Slack app (comment DMs, link previews). See docs/slack.md.
 # Tokens come only from SLACK_BOT_TOKEN and SLACK_APP_TOKEN.
@@ -273,6 +300,7 @@ Trove keeps the established S3 object layout:
 - site manifests at `_sites/<slug>.json`
 - site files at `<slug>/<path>`
 - browser activity at `_users/<id>.json`
+- per-owner upload lists at `_owners/<hash>.json`
 - comments at `_comments/<slug>/<id>.json`
 - allowed intake verdicts at `_intake/<hash>` (empty markers)
 

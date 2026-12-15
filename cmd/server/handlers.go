@@ -52,6 +52,8 @@ type server struct {
 	identity *auth.Resolver
 	// tokens issues and verifies personal access tokens; nil when disabled.
 	tokens *auth.TokenService
+	// serviceAccounts manages service accounts and their keys; nil when disabled.
+	serviceAccounts *auth.ServiceAccountService
 }
 
 type shareURLRule struct {
@@ -444,6 +446,13 @@ func (s *server) handleUpload(c echo.Context) error {
 			log.Printf("WARN  recording upload for user %s: %v", uid, err)
 		}
 	}
+	s.recordOwnedUpload(c, storage.ActivityRecord{
+		Slug:        slug,
+		Filename:    header.Filename,
+		ContentType: contentType,
+		UserEmail:   userEmail(c),
+		OwnerEmail:  userEmail(c),
+	})
 
 	log.Printf("INFO  user_email=%q user_id=%s uploaded slug=%s filename=%q custom_slug=%v content_type=%q", userEmail(c), uid, slug, header.Filename, userProvidedSlug, contentType)
 
@@ -588,6 +597,30 @@ func (s *server) handleView(c echo.Context) error {
 	return viewerTemplate.Execute(c.Response(), data)
 }
 
+// recordOwnedUpload adds an upload to the uploader's email-keyed manifest so
+// My Trove lists it from any browser. Best-effort, like the per-browser record.
+func (s *server) recordOwnedUpload(c echo.Context, rec storage.ActivityRecord) {
+	email := userEmail(c)
+	if email == "" {
+		return
+	}
+	if err := s.store.RecordOwnedUpload(c.Request().Context(), email, rec); err != nil {
+		log.Printf("ERROR recording owned upload slug=%s owner_hash=%s: %v", rec.Slug, storage.OwnerHash(email), err)
+	}
+}
+
+// ownerListingEmail is the email whose uploads My Trove lists. Under enforce
+// only a verified email counts: out-of-scope reads still carry an asserted
+// identity that must not unlock another person's list. Under off and shadow
+// the resolved email is used, so anyone who types an address sees that
+// address's upload list (the documented trade-off of asserted identity).
+func (s *server) ownerListingEmail(c echo.Context) string {
+	if s.identity != nil && s.identity.Mode() == auth.ModeEnforce {
+		return verifiedPrincipal(c).Email
+	}
+	return userEmail(c)
+}
+
 // recordView records explicit viewer navigation, not embedded assets or downloads.
 func (s *server) recordView(c echo.Context, slug, filename, contentType, ownerEmail string) {
 	uid := userID(c)
@@ -610,15 +643,22 @@ func (s *server) recordView(c echo.Context, slug, filename, contentType, ownerEm
 func (s *server) handleMine(c echo.Context) error {
 	uid := userID(c)
 	log.Printf("INFO  user %s accessing /mine", uid)
-	if uid == "" {
-		c.Response().Header().Set(echo.HeaderContentType, "text/html; charset=utf-8")
-		return myTroveTemplate.Execute(c.Response(), s.myTroveView(c, &storage.UserManifest{}))
+	manifest := &storage.UserManifest{}
+	if uid != "" {
+		var err error
+		manifest, err = s.store.GetManifest(c.Request().Context(), uid)
+		if err != nil {
+			log.Printf("ERROR getting manifest for user %s: %v", uid, err)
+			return renderError(c, http.StatusInternalServerError, "Unable to load your activity. Please try again.")
+		}
 	}
-
-	manifest, err := s.store.GetManifest(c.Request().Context(), uid)
-	if err != nil {
-		log.Printf("ERROR getting manifest for user %s: %v", uid, err)
-		return renderError(c, http.StatusInternalServerError, "Unable to load your activity. Please try again.")
+	if owner := s.ownerListingEmail(c); owner != "" {
+		owned, err := s.store.ListOwnedUploads(c.Request().Context(), owner)
+		if err != nil {
+			log.Printf("ERROR listing owned uploads for user %s: %v", uid, err)
+			return renderError(c, http.StatusInternalServerError, "Unable to load your activity. Please try again.")
+		}
+		manifest = &storage.UserManifest{Uploads: storage.MergeUploads(manifest.Uploads, owned), Views: manifest.Views}
 	}
 
 	c.Response().Header().Set(echo.HeaderContentType, "text/html; charset=utf-8")
@@ -848,6 +888,13 @@ func (s *server) handleSiteUploadFromZip(c echo.Context, slug string, zipBytes [
 			log.Printf("WARN recording site upload for user %s: %v", uid, err)
 		}
 	}
+	s.recordOwnedUpload(c, storage.ActivityRecord{
+		Slug:        slug,
+		Filename:    slug,
+		ContentType: "text/html; charset=utf-8",
+		UserEmail:   userEmail(c),
+		OwnerEmail:  userEmail(c),
+	})
 
 	log.Printf("INFO  user_email=%q user_id=%s uploaded site slug=%s files=%d custom_slug=%v", userEmail(c), uid, slug, fileCount, userProvidedSlug)
 

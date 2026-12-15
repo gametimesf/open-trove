@@ -45,15 +45,16 @@ func main() {
 		log.Fatalf("initializing slack: %v", err)
 	}
 
-	identity, tokens, err := newIdentityResolver(ctx, cfg.Auth, store)
+	identity, err := newIdentityResolver(ctx, cfg.Auth, store, store)
 	if err != nil {
 		log.Fatalf("initializing identity: %v", err)
 	}
-	log.Printf("identity mode=%s enforce_on=%s cloudflare_access=%t tokens=%t", cfg.Auth.Mode, cfg.Auth.EnforceOn, cfg.Auth.CloudflareAccess.Configured(), cfg.Auth.Tokens.Enabled)
+	log.Printf("identity mode=%s enforce_on=%s cloudflare_access=%t tokens=%t service_accounts=%t", cfg.Auth.Mode, cfg.Auth.EnforceOn, cfg.Auth.CloudflareAccess.Configured(), cfg.Auth.Tokens.Enabled, cfg.Auth.ServiceAccounts.Enabled)
 
 	srv := &server{
-		identity:          identity,
-		tokens:            tokens,
+		identity:          identity.Resolver,
+		tokens:            identity.Tokens,
+		serviceAccounts:   identity.ServiceAccounts,
 		llmsTxtOverride:   cfg.LLMSTxtOverride,
 		llmsTxtAppend:     cfg.LLMSTxtAppend,
 		store:             store,
@@ -130,6 +131,19 @@ func registerRoutes(e *echo.Echo, srv *server) {
 		e.POST("/api/tokens", srv.handleCreateToken)
 		e.GET("/api/tokens", srv.handleListTokens)
 		e.DELETE("/api/tokens/:id", srv.handleRevokeToken)
+	}
+
+	// Service accounts, only when enabled (docs/service-accounts.md).
+	if srv.serviceAccounts != nil {
+		e.POST("/api/service-accounts", srv.handleCreateServiceAccount)
+		e.GET("/api/service-accounts", srv.handleListServiceAccounts)
+		e.GET("/api/service-accounts/:name", srv.handleGetServiceAccount)
+		e.PATCH("/api/service-accounts/:name", srv.handleUpdateServiceAccount)
+		e.DELETE("/api/service-accounts/:name", srv.handleDeleteServiceAccount)
+		e.POST("/api/service-accounts/:name/managers", srv.handleAddServiceAccountManager)
+		e.DELETE("/api/service-accounts/:name/managers/:email", srv.handleRemoveServiceAccountManager)
+		e.POST("/api/service-accounts/:name/tokens", srv.handleCreateServiceAccountToken)
+		e.DELETE("/api/service-accounts/:name/tokens/:id", srv.handleRevokeServiceAccountToken)
 	}
 
 	// User-tracked routes

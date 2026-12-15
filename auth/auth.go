@@ -20,11 +20,22 @@ const (
 	SourceAsserted Source = "asserted"
 )
 
+// PrincipalKind distinguishes people from service accounts.
+type PrincipalKind string
+
+// Principal kinds.
+const (
+	PrincipalKindUser           PrincipalKind = "user"
+	PrincipalKindServiceAccount PrincipalKind = "service_account"
+)
+
 // Principal is the identity a request acts as.
 type Principal struct {
 	Email    string
 	Source   Source
 	Verified bool
+	// Kind is empty for an anonymous principal.
+	Kind PrincipalKind
 }
 
 // Mode controls how verified sources affect request handling.
@@ -93,6 +104,9 @@ type Decision struct {
 	// Unavailable is set in enforce mode when a presented credential could not
 	// be checked; the request should fail as temporarily unavailable.
 	Unavailable error
+	// AssertedReserved reports that the asserted email was in the service
+	// account domain and was ignored, as if none had been sent.
+	AssertedReserved bool
 }
 
 // TokenVerifier verifies a Trove personal access token and returns its owner.
@@ -105,6 +119,11 @@ type TokenVerifier interface {
 type Sources struct {
 	Proxy  ProxyVerifier
 	Tokens TokenVerifier
+	// ServiceAccountDomain is the reserved email domain of service accounts,
+	// empty when service accounts are disabled. A verified email in it is a
+	// service account principal, and an asserted email in it is ignored, so
+	// an account's identity comes only from its keys.
+	ServiceAccountDomain string
 }
 
 // Resolver applies a mode to the credentials on each request.
@@ -146,7 +165,12 @@ func (r *Resolver) Resolve(ctx context.Context, creds Credentials, write bool) D
 	var d Decision
 	asserted := Principal{}
 	if creds.AssertedEmail != "" {
-		asserted = Principal{Email: creds.AssertedEmail, Source: SourceAsserted}
+		if InServiceAccountDomain(creds.AssertedEmail, r.sources.ServiceAccountDomain) {
+			// Reserved domain: the only place asserted emails are screened.
+			d.AssertedReserved = true
+		} else {
+			asserted = Principal{Email: creds.AssertedEmail, Source: SourceAsserted, Kind: PrincipalKindUser}
+		}
 	}
 	if r.mode == ModeOff {
 		d.Principal = asserted
@@ -157,9 +181,9 @@ func (r *Resolver) Resolve(ctx context.Context, creds Credentials, write bool) D
 	// presented credential is never skipped in favor of a later source.
 	switch {
 	case creds.BearerToken != "" && r.sources.Tokens != nil:
-		d.Verified, d.VerifyErr = verify(ctx, r.sources.Tokens, creds.BearerToken, SourceToken)
+		d.Verified, d.VerifyErr = r.verify(ctx, r.sources.Tokens, creds.BearerToken, SourceToken)
 	case creds.ProxyJWT != "" && r.sources.Proxy != nil:
-		d.Verified, d.VerifyErr = verify(ctx, r.sources.Proxy, creds.ProxyJWT, SourceProxyJWT)
+		d.Verified, d.VerifyErr = r.verify(ctx, r.sources.Proxy, creds.ProxyJWT, SourceProxyJWT)
 	}
 	d.Mismatch = d.Verified.Email != "" && asserted.Email != "" && d.Verified.Email != asserted.Email
 
@@ -199,12 +223,16 @@ type verifier interface {
 	Verify(ctx context.Context, credential string) (string, error)
 }
 
-func verify(ctx context.Context, v verifier, credential string, source Source) (Principal, error) {
+func (r *Resolver) verify(ctx context.Context, v verifier, credential string, source Source) (Principal, error) {
 	email, err := v.Verify(ctx, credential)
 	if err != nil {
 		return Principal{}, err
 	}
-	return Principal{Email: email, Source: source, Verified: true}, nil
+	kind := PrincipalKindUser
+	if InServiceAccountDomain(email, r.sources.ServiceAccountDomain) {
+		kind = PrincipalKindServiceAccount
+	}
+	return Principal{Email: email, Source: source, Verified: true, Kind: kind}, nil
 }
 
 // NormalizeEmail returns the lowercase address, or "" when value is not a

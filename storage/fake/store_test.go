@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gametimesf/open-trove/auth"
 	"github.com/gametimesf/open-trove/storage"
 )
 
@@ -205,5 +206,96 @@ func TestPutIfMatch(t *testing.T) {
 	}
 	if err := s.Put(ctx, "doc", strings.NewReader("v2"), storage.PutOptions{IfMatch: meta.Version}); err != nil {
 		t.Fatalf("current version: %v", err)
+	}
+}
+
+func TestOwnedUploadsParity(t *testing.T) {
+	store := NewStore()
+	ctx := context.Background()
+
+	if err := store.RecordOwnedUpload(ctx, "Owner@Example.com", storage.ActivityRecord{Slug: "a", At: "2026-01-02T00:00:00Z"}); err != nil {
+		t.Fatalf("RecordOwnedUpload: %v", err)
+	}
+	// Older replay keeps the newer time; empty email is a no-op.
+	if err := store.RecordOwnedUpload(ctx, "owner@example.com", storage.ActivityRecord{Slug: "a", At: "2026-01-01T00:00:00Z"}); err != nil {
+		t.Fatalf("RecordOwnedUpload: %v", err)
+	}
+	if err := store.RecordOwnedUpload(ctx, "", storage.ActivityRecord{Slug: "ignored"}); err != nil {
+		t.Fatalf("RecordOwnedUpload empty: %v", err)
+	}
+	got, err := store.ListOwnedUploads(ctx, "OWNER@example.com")
+	if err != nil {
+		t.Fatalf("ListOwnedUploads: %v", err)
+	}
+	if len(got) != 1 || got[0].At != "2026-01-02T00:00:00Z" {
+		t.Fatalf("got %+v", got)
+	}
+	if other, _ := store.ListOwnedUploads(ctx, "other@example.com"); len(other) != 0 {
+		t.Fatalf("other owner saw %+v", other)
+	}
+}
+
+// TestServiceAccountsParity mirrors the s3 store's service account behavior.
+func TestServiceAccountsParity(t *testing.T) {
+	store := NewStore()
+	ctx := context.Background()
+	account := func(name string, managers ...string) auth.ServiceAccount {
+		a := auth.ServiceAccount{Name: name, Email: name + "@service-accounts.invalid"}
+		for _, email := range managers {
+			a.Managers = append(a.Managers, auth.Manager{Email: email})
+		}
+		return a
+	}
+
+	if err := store.CreateServiceAccount(ctx, account("ci-reports", "ana@example.com", "ben@example.com")); err != nil {
+		t.Fatalf("CreateServiceAccount: %v", err)
+	}
+	if err := store.CreateServiceAccount(ctx, account("another-bot", "ana@example.com")); err != nil {
+		t.Fatalf("CreateServiceAccount: %v", err)
+	}
+	if err := store.CreateServiceAccount(ctx, account("ci-reports", "cy@example.com")); !errors.Is(err, auth.ErrServiceAccountExists) {
+		t.Fatalf("duplicate create error = %v", err)
+	}
+	if err := store.CreateServiceAccount(ctx, account("../x", "ana@example.com")); !errors.Is(err, auth.ErrInvalidServiceAccount) {
+		t.Fatalf("invalid name create error = %v", err)
+	}
+	if _, err := store.GetServiceAccount(ctx, "missing-bot"); !errors.Is(err, auth.ErrServiceAccountNotFound) {
+		t.Fatalf("missing get error = %v", err)
+	}
+
+	list, err := store.ListManagedServiceAccounts(ctx, "ANA@example.com")
+	if err != nil || len(list) != 2 || list[0].Name != "another-bot" || list[1].Name != "ci-reports" {
+		t.Fatalf("Ana's accounts = %+v, %v", list, err)
+	}
+
+	// Updates apply atomically; an error leaves the record unchanged.
+	errAbort := errors.New("abort")
+	if _, err := store.UpdateServiceAccount(ctx, "ci-reports", func(a *auth.ServiceAccount) error {
+		a.Managers = a.Managers[:1]
+		return errAbort
+	}); !errors.Is(err, errAbort) {
+		t.Fatalf("aborted update error = %v", err)
+	}
+	if got, _ := store.GetServiceAccount(ctx, "ci-reports"); len(got.Managers) != 2 {
+		t.Fatalf("managers = %+v after aborted update", got.Managers)
+	}
+	if _, err := store.UpdateServiceAccount(ctx, "ci-reports", func(a *auth.ServiceAccount) error {
+		a.Managers = a.Managers[:1]
+		return nil
+	}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if list, _ := store.ListManagedServiceAccounts(ctx, "ben@example.com"); len(list) != 0 {
+		t.Fatalf("Ben's accounts after removal = %+v", list)
+	}
+
+	if err := store.DeleteServiceAccount(ctx, "ci-reports"); err != nil {
+		t.Fatalf("DeleteServiceAccount: %v", err)
+	}
+	if err := store.DeleteServiceAccount(ctx, "ci-reports"); !errors.Is(err, auth.ErrServiceAccountNotFound) {
+		t.Fatalf("second delete error = %v", err)
+	}
+	if list, _ := store.ListManagedServiceAccounts(ctx, "ana@example.com"); len(list) != 1 {
+		t.Fatalf("Ana's accounts after delete = %+v", list)
 	}
 }

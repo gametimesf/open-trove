@@ -53,6 +53,9 @@ type Token struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	ExpiresAt  time.Time  `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	// CreatedBy is the verified person who minted the token. Records from
+	// before it existed lack it and are personal tokens.
+	CreatedBy string `json:"created_by,omitempty"`
 }
 
 // DisplayID is a short, non-secret identifier for logs and the UI.
@@ -98,7 +101,14 @@ func canManage(p Principal) bool {
 // Create mints a token for owner and returns the plaintext, which must be
 // shown once.
 func (s *TokenService) Create(ctx context.Context, owner Principal, name string, ttl time.Duration) (string, Token, error) {
-	if !canManage(owner) {
+	return s.createFor(ctx, owner, owner.Email, name, ttl)
+}
+
+// createFor mints a token that acts as subjectEmail, minted by the verified
+// session minter. It is unexported so only ServiceAccountService, which first
+// checks that minter manages the account subjectEmail names, can call it.
+func (s *TokenService) createFor(ctx context.Context, minter Principal, subjectEmail, name string, ttl time.Duration) (string, Token, error) {
+	if !canManage(minter) {
 		return "", Token{}, ErrSessionRequired
 	}
 	name = strings.TrimSpace(name)
@@ -120,10 +130,11 @@ func (s *TokenService) Create(ctx context.Context, owner Principal, name string,
 	now := s.now().UTC()
 	token := Token{
 		ID:         hashToken(plaintext),
-		OwnerEmail: owner.Email,
+		OwnerEmail: subjectEmail,
 		Name:       name,
 		CreatedAt:  now,
 		ExpiresAt:  now.Add(ttl),
+		CreatedBy:  minter.Email,
 	}
 	if err := s.repo.CreateToken(ctx, token); err != nil {
 		return "", Token{}, fmt.Errorf("storing token: %w", err)
@@ -160,10 +171,16 @@ func (s *TokenService) Verify(ctx context.Context, plaintext string) (string, er
 
 // List returns the owner's tokens.
 func (s *TokenService) List(ctx context.Context, owner Principal) ([]Token, error) {
-	if !canManage(owner) {
+	return s.listFor(ctx, owner, owner.Email)
+}
+
+// listFor returns the tokens that act as subjectEmail. Only
+// ServiceAccountService calls it, after authorizing the caller.
+func (s *TokenService) listFor(ctx context.Context, manager Principal, subjectEmail string) ([]Token, error) {
+	if !canManage(manager) {
 		return nil, ErrSessionRequired
 	}
-	tokens, err := s.repo.ListTokens(ctx, owner.Email)
+	tokens, err := s.repo.ListTokens(ctx, subjectEmail)
 	if err != nil {
 		return nil, fmt.Errorf("listing tokens: %w", err)
 	}
@@ -172,10 +189,16 @@ func (s *TokenService) List(ctx context.Context, owner Principal) ([]Token, erro
 
 // Revoke deletes one of the owner's tokens.
 func (s *TokenService) Revoke(ctx context.Context, owner Principal, id string) error {
-	if !canManage(owner) {
+	return s.revokeFor(ctx, owner, owner.Email, id)
+}
+
+// revokeFor deletes a token that acts as subjectEmail. Only
+// ServiceAccountService calls it, after authorizing the caller.
+func (s *TokenService) revokeFor(ctx context.Context, manager Principal, subjectEmail, id string) error {
+	if !canManage(manager) {
 		return ErrSessionRequired
 	}
-	if err := s.repo.DeleteToken(ctx, owner.Email, id); err != nil {
+	if err := s.repo.DeleteToken(ctx, subjectEmail, id); err != nil {
 		return fmt.Errorf("revoking token: %w", err)
 	}
 	return nil
