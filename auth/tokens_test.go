@@ -281,7 +281,7 @@ func TestTokenCreatedBy(t *testing.T) {
 		t.Fatalf("personal token = %+v, %v; want created_by and owner the minter", personal, err)
 	}
 
-	_, account, err := svc.CreateFor(ctx, proxyUser, "bot@service-accounts.invalid", "pipeline", 0)
+	_, account, err := svc.createFor(ctx, proxyUser, "bot@service-accounts.invalid", "pipeline", 0)
 	if err != nil || account.OwnerEmail != "bot@service-accounts.invalid" || account.CreatedBy != proxyUser.Email {
 		t.Fatalf("account key = %+v, %v; want owner the account and created_by the minter", account, err)
 	}
@@ -292,9 +292,9 @@ func TestTokenCreatedBy(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].ID != personal.ID {
 		t.Fatalf("personal List = %+v, %v; want only the personal token", list, err)
 	}
-	keys, err := svc.ListFor(ctx, proxyUser, "bot@service-accounts.invalid")
+	keys, err := svc.listFor(ctx, proxyUser, "bot@service-accounts.invalid")
 	if err != nil || len(keys) != 1 || keys[0].ID != account.ID {
-		t.Fatalf("ListFor = %+v, %v", keys, err)
+		t.Fatalf("listFor = %+v, %v", keys, err)
 	}
 
 	// Revoke only reaches the caller's own tokens.
@@ -306,8 +306,8 @@ func TestTokenCreatedBy(t *testing.T) {
 	}
 
 	for name, minter := range map[string]Principal{"token": tokenUser, "asserted": assertedUser} {
-		if _, _, err := svc.CreateFor(ctx, minter, "bot@service-accounts.invalid", "x", 0); !errors.Is(err, ErrSessionRequired) {
-			t.Errorf("CreateFor as %s error = %v, want ErrSessionRequired", name, err)
+		if _, _, err := svc.createFor(ctx, minter, "bot@service-accounts.invalid", "x", 0); !errors.Is(err, ErrSessionRequired) {
+			t.Errorf("createFor as %s error = %v, want ErrSessionRequired", name, err)
 		}
 	}
 }

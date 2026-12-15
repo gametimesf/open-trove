@@ -101,13 +101,13 @@ func canManage(p Principal) bool {
 // Create mints a token for owner and returns the plaintext, which must be
 // shown once.
 func (s *TokenService) Create(ctx context.Context, owner Principal, name string, ttl time.Duration) (string, Token, error) {
-	return s.CreateFor(ctx, owner, owner.Email, name, ttl)
+	return s.createFor(ctx, owner, owner.Email, name, ttl)
 }
 
-// CreateFor mints a token that acts as subjectEmail, minted by the verified
-// session minter. Only ServiceAccountService calls it, after checking that
-// minter manages the account that subjectEmail names.
-func (s *TokenService) CreateFor(ctx context.Context, minter Principal, subjectEmail, name string, ttl time.Duration) (string, Token, error) {
+// createFor mints a token that acts as subjectEmail, minted by the verified
+// session minter. It is unexported so only ServiceAccountService, which first
+// checks that minter manages the account subjectEmail names, can call it.
+func (s *TokenService) createFor(ctx context.Context, minter Principal, subjectEmail, name string, ttl time.Duration) (string, Token, error) {
 	if !canManage(minter) {
 		return "", Token{}, ErrSessionRequired
 	}
@@ -171,12 +171,12 @@ func (s *TokenService) Verify(ctx context.Context, plaintext string) (string, er
 
 // List returns the owner's tokens.
 func (s *TokenService) List(ctx context.Context, owner Principal) ([]Token, error) {
-	return s.ListFor(ctx, owner, owner.Email)
+	return s.listFor(ctx, owner, owner.Email)
 }
 
-// ListFor returns the tokens that act as subjectEmail. Only
+// listFor returns the tokens that act as subjectEmail. Only
 // ServiceAccountService calls it, after authorizing the caller.
-func (s *TokenService) ListFor(ctx context.Context, manager Principal, subjectEmail string) ([]Token, error) {
+func (s *TokenService) listFor(ctx context.Context, manager Principal, subjectEmail string) ([]Token, error) {
 	if !canManage(manager) {
 		return nil, ErrSessionRequired
 	}
@@ -189,12 +189,12 @@ func (s *TokenService) ListFor(ctx context.Context, manager Principal, subjectEm
 
 // Revoke deletes one of the owner's tokens.
 func (s *TokenService) Revoke(ctx context.Context, owner Principal, id string) error {
-	return s.RevokeFor(ctx, owner, owner.Email, id)
+	return s.revokeFor(ctx, owner, owner.Email, id)
 }
 
-// RevokeFor deletes a token that acts as subjectEmail. Only
+// revokeFor deletes a token that acts as subjectEmail. Only
 // ServiceAccountService calls it, after authorizing the caller.
-func (s *TokenService) RevokeFor(ctx context.Context, manager Principal, subjectEmail, id string) error {
+func (s *TokenService) revokeFor(ctx context.Context, manager Principal, subjectEmail, id string) error {
 	if !canManage(manager) {
 		return ErrSessionRequired
 	}

@@ -289,13 +289,13 @@ func (s *ServiceAccountService) Delete(ctx context.Context, caller Principal, na
 	if err != nil {
 		return 0, wrapServiceAccountError("deleting service account", err)
 	}
-	keys, err := s.tokens.ListFor(ctx, caller, account.Email)
+	keys, err := s.tokens.listFor(ctx, caller, account.Email)
 	if err != nil {
 		return 0, fmt.Errorf("listing service account keys: %w", err)
 	}
 	revoked := 0
 	for _, key := range keys {
-		if err := s.tokens.RevokeFor(ctx, caller, account.Email, key.ID); err != nil {
+		if err := s.tokens.revokeFor(ctx, caller, account.Email, key.ID); err != nil {
 			if errors.Is(err, ErrTokenNotFound) {
 				continue
 			}
@@ -316,7 +316,7 @@ func (s *ServiceAccountService) CreateToken(ctx context.Context, caller Principa
 	if err != nil {
 		return "", Token{}, wrapServiceAccountError("minting service account key", err)
 	}
-	return s.tokens.CreateFor(ctx, caller, account.Email, keyName, ttl)
+	return s.tokens.createFor(ctx, caller, account.Email, keyName, ttl)
 }
 
 // ListTokens returns the account's keys, including ones other managers minted.
@@ -325,7 +325,7 @@ func (s *ServiceAccountService) ListTokens(ctx context.Context, caller Principal
 	if err != nil {
 		return nil, wrapServiceAccountError("listing service account keys", err)
 	}
-	return s.tokens.ListFor(ctx, caller, account.Email)
+	return s.tokens.listFor(ctx, caller, account.Email)
 }
 
 // RevokeToken deletes one of the account's keys.
@@ -334,7 +334,7 @@ func (s *ServiceAccountService) RevokeToken(ctx context.Context, caller Principa
 	if err != nil {
 		return wrapServiceAccountError("revoking service account key", err)
 	}
-	return s.tokens.RevokeFor(ctx, caller, account.Email, id)
+	return s.tokens.revokeFor(ctx, caller, account.Email, id)
 }
 
 // normalizeManager returns the canonical manager address. Managers are
