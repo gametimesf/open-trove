@@ -72,8 +72,8 @@ service account for a job or a team, add other managers, and mint API keys that
 act as the account (`<name>@service-accounts.invalid` by default). Its uploads
 are owned by the account. Keys use the same `Bearer trv_...` header and can't
 manage accounts or keys. Accounts need `auth.tokens`, `cloudflare_access` and
-`shadow` or `enforce` mode. This step ships the API under
-`/api/service-accounts`; the My Trove UI follows. See
+`shadow` or `enforce` mode. Manage them from the **Service accounts** section
+of My Trove (`/mine`) or the API under `/api/service-accounts`. See
 [`docs/service-accounts.md`](docs/service-accounts.md).
 
 ```bash

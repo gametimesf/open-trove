@@ -292,13 +292,49 @@ func handleAppleTouchIcon(c echo.Context) error {
 	return c.Blob(http.StatusOK, "image/png", favicon.AppleTouchIcon)
 }
 
+// maxAccountUploads caps the recent uploads listed under each service account.
+const maxAccountUploads = 10
+
+// serviceAccountsLoadError is shown in place of the service account list when
+// loading it fails; the rest of My Trove still renders.
+const serviceAccountsLoadError = "Unable to load your service accounts. Please try again."
+
 // myTroveView builds the My Trove page model for the current request.
 func (s *server) myTroveView(c echo.Context, manifest *storage.UserManifest) myTroveView {
-	view := myTroveView{UserManifest: manifest, TokensEnabled: s.tokens != nil}
-	if p := verifiedPrincipal(c); p.Source == auth.SourceProxyJWT {
+	view := myTroveView{UserManifest: manifest, TokensEnabled: s.tokens != nil, ServiceAccountsEnabled: s.serviceAccounts != nil}
+	p := verifiedPrincipal(c)
+	if p.Source == auth.SourceProxyJWT {
 		view.VerifiedEmail = p.Email
+		if s.serviceAccounts != nil {
+			view.ServiceAccounts, view.ServiceAccountsError = s.serviceAccountCards(c.Request().Context(), p)
+		}
 	}
 	return view
+}
+
+// serviceAccountCards lists the accounts the caller manages with their recent
+// uploads. A failure is logged and returned as a message so the page can show
+// it inline instead of failing.
+func (s *server) serviceAccountCards(ctx context.Context, caller auth.Principal) ([]serviceAccountCard, string) {
+	accounts, err := s.serviceAccounts.List(ctx, caller)
+	if err != nil {
+		log.Printf("ERROR listing service accounts for my trove user_email=%q: %v", caller.Email, err)
+		return nil, serviceAccountsLoadError
+	}
+	cards := make([]serviceAccountCard, 0, len(accounts))
+	for _, account := range accounts {
+		uploads, err := s.store.ListOwnedUploads(ctx, account.Email)
+		if err != nil {
+			log.Printf("ERROR listing service account uploads for my trove user_email=%q service_account=%s: %v", caller.Email, account.Name, err)
+			return nil, serviceAccountsLoadError
+		}
+		uploads = recentFirst(uploads)
+		if len(uploads) > maxAccountUploads {
+			uploads = uploads[:maxAccountUploads]
+		}
+		cards = append(cards, serviceAccountCard{Name: account.Name, Email: account.Email, Description: account.Description, Uploads: uploads})
+	}
+	return cards, ""
 }
 
 // handleIndex godoc

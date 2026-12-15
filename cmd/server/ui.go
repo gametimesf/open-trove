@@ -525,6 +525,13 @@ var myTroveTemplate = template.Must(template.New("mytrove").Funcs(template.FuncM
   .token-secret { display: none; background: #fffbe6; border: 1px solid #f0e0a0; border-radius: 8px; padding: 10px; margin-bottom: 12px; font-size: 13px; }
   .token-secret code { display: block; word-break: break-all; margin: 6px 0; font-size: 12px; }
   .token-error { color: #c0392b; font-size: 13px; min-height: 16px; }
+  .sa-card { border: 1px solid #eee; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .sa-card h3 { font-size: 14px; }
+  .sa-card h4 { font-size: 12px; color: #555; margin: 12px 0 6px; }
+  .sa-card .meta { font-size: 12px; color: #999; margin-top: 2px; }
+  .sa-card .item-left a { word-break: break-all; }
+  .sa-card .sa-hint { font-size: 12px; color: #777; margin: 6px 0 0; }
+  .sa-card .sa-name-confirm { max-width: 220px; }
 </style>
 </head>
 <body>
@@ -591,6 +598,54 @@ var myTroveTemplate = template.Must(template.New("mytrove").Funcs(template.FuncM
     <div id="token-list"></div>
     {{else}}
     <p>Sign in through your organization's identity provider to create tokens.</p>
+    {{end}}
+  </div>
+  {{end}}
+  {{if .ServiceAccountsEnabled}}
+  <div class="column tokens" id="service-accounts">
+    <h2>Service accounts</h2>
+    <p>Service accounts let CI jobs and shared tools publish to Trove without using a person's key. Everyone you add as a manager can create and revoke its keys.</p>
+    {{if .VerifiedEmail}}
+    <form id="sa-create-form">
+      <input id="sa-name" maxlength="40" pattern="[a-z0-9\-]{3,40}" placeholder="Name: 3-40 lowercase letters, digits, hyphens" title="3-40 lowercase letters, digits and hyphens" required>
+      <input id="sa-description" maxlength="200" placeholder="Description (optional)">
+      <button type="submit">Add service account</button>
+    </form>
+    <div class="token-error" id="sa-create-error"></div>
+    {{if .ServiceAccountsError}}
+    <div class="token-error">{{.ServiceAccountsError}}</div>
+    {{else if not .ServiceAccounts}}
+    <div class="empty">No service accounts yet</div>
+    {{end}}
+    {{range .ServiceAccounts}}
+    <div class="sa-card" id="sa-{{.Name}}" data-name="{{.Name}}">
+      <h3>{{.Name}}</h3>
+      <div class="meta"><code>{{.Email}}</code></div>
+      {{if .Description}}<div class="meta">{{.Description}}</div>{{end}}
+      <h4>Recent uploads</h4>
+      {{if not .Uploads}}
+        <div class="meta">No uploads yet</div>
+      {{else}}
+        {{range .Uploads}}
+        <div class="item">
+          <div class="item-left"><a href="/{{.Slug}}">{{.Filename}}</a></div>
+          <div class="item-right">{{reltime .At}}</div>
+        </div>
+        {{end}}
+      {{end}}
+      <div class="token-secret sa-secret">
+        Copy this key now. You won't see it again.
+        <code class="sa-secret-value"></code>
+        <button type="button" class="sa-copy">Copy</button>
+        <button type="button" class="revoke sa-dismiss">Done</button>
+        <div class="sa-hint">Send it as <code>Authorization: Bearer &lt;key&gt;</code></div>
+      </div>
+      <div class="token-error sa-error"></div>
+      <div class="sa-detail"></div>
+    </div>
+    {{end}}
+    {{else}}
+    <p>Sign in through your organization's identity provider to manage service accounts.</p>
     {{end}}
   </div>
   {{end}}
@@ -684,6 +739,210 @@ var myTroveTemplate = template.Must(template.New("mytrove").Funcs(template.FuncM
 })();
 </script>
 {{end}}
+{{if and .ServiceAccountsEnabled .VerifiedEmail}}
+<script>
+(() => {
+  const API = '/api/service-accounts';
+
+  function day(value) {
+    return value ? new Date(value).toLocaleDateString() : 'never';
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function button(label, className, onClick) {
+    const node = el('button', className, label);
+    node.type = 'button';
+    node.addEventListener('click', onClick);
+    return node;
+  }
+
+  async function request(method, path, body) {
+    const res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = res.status === 204 ? null : await res.json().catch(() => null);
+    if (!res.ok) throw new Error((data && data.error) || ('request failed: ' + res.status));
+    return data;
+  }
+
+  // The API reads the address straight from the path without decoding it, so
+  // @ and + stay literal; only characters that would end the path are escaped.
+  function managerPath(name, email) {
+    const address = encodeURI(email).replace(/\?/g, '%3F').replace(/#/g, '%23');
+    return API + '/' + encodeURIComponent(name) + '/managers/' + address;
+  }
+
+  function renderCard(card, account) {
+    const name = account.name;
+    const base = API + '/' + encodeURIComponent(name);
+    const errorBox = card.querySelector('.sa-error');
+    const detail = card.querySelector('.sa-detail');
+
+    // run performs an action, shows any failure on the card and then reloads
+    // the managers and keys.
+    async function run(action) {
+      errorBox.textContent = '';
+      try {
+        await action();
+        await load(card);
+      } catch (err) {
+        errorBox.textContent = err.message;
+      }
+    }
+
+    detail.replaceChildren();
+
+    detail.append(el('h4', '', 'Managers'));
+    for (const manager of account.managers) {
+      const row = el('div', 'item');
+      const left = el('div', 'item-left');
+      left.append(el('div', '', manager.email));
+      left.append(el('div', 'meta', 'Added by ' + manager.added_by + ' · ' + day(manager.added_at)));
+      row.append(left, button('Remove', 'revoke', () => run(() => request('DELETE', managerPath(name, manager.email)))));
+      detail.append(row);
+    }
+    const managerForm = el('form');
+    const managerInput = el('input');
+    managerInput.type = 'email';
+    managerInput.required = true;
+    managerInput.placeholder = 'Add a manager by email';
+    const managerSubmit = el('button', '', 'Add manager');
+    managerSubmit.type = 'submit';
+    managerForm.append(managerInput, managerSubmit);
+    managerForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      run(() => request('POST', base + '/managers', { email: managerInput.value }));
+    });
+    detail.append(managerForm);
+
+    detail.append(el('h4', '', 'Keys'));
+    if (!account.tokens.length) detail.append(el('div', 'meta', 'No keys yet'));
+    for (const key of account.tokens) {
+      const row = el('div', 'item');
+      const left = el('div', 'item-left');
+      left.append(el('div', '', key.name));
+      left.append(el('div', 'meta', 'Created by ' + (key.created_by || 'unknown') + ' · ' + day(key.created_at) + ' · expires ' + day(key.expires_at) + ' · last used ' + day(key.last_used_at)));
+      row.append(left, button('Revoke', 'revoke', () => run(() => request('DELETE', base + '/tokens/' + encodeURIComponent(key.id)))));
+      detail.append(row);
+    }
+    const keyForm = el('form', 'sa-key-form');
+    const keyName = el('input');
+    keyName.maxLength = 64;
+    keyName.required = true;
+    keyName.placeholder = 'Key name, e.g. nightly job';
+    const keyDays = el('select');
+    for (const [value, label] of [['30', '30 days'], ['90', '90 days'], ['365', '1 year']]) {
+      const option = el('option', '', label);
+      option.value = value;
+      option.selected = value === '90';
+      keyDays.append(option);
+    }
+    const keySubmit = el('button', '', 'Create key');
+    keySubmit.type = 'submit';
+    keyForm.append(keyName, keyDays, keySubmit);
+    keyForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      errorBox.textContent = '';
+      try {
+        const created = await request('POST', base + '/tokens', { name: keyName.value, expires_in_days: Number(keyDays.value) });
+        card.querySelector('.sa-secret-value').textContent = created.token;
+        card.querySelector('.sa-secret').style.display = 'block';
+        await load(card);
+      } catch (err) {
+        errorBox.textContent = err.message;
+      }
+    });
+    detail.append(keyForm);
+
+    detail.append(el('h4', '', 'Delete account'));
+    detail.append(el('div', 'meta', 'Deleting revokes every key. Type ' + name + ' to confirm.'));
+    const deleteForm = el('form');
+    const confirm = el('input', 'sa-name-confirm');
+    confirm.placeholder = name;
+    confirm.autocomplete = 'off';
+    const deleteSubmit = el('button', 'revoke', 'Delete account');
+    deleteSubmit.type = 'submit';
+    deleteSubmit.disabled = true;
+    confirm.addEventListener('input', () => { deleteSubmit.disabled = confirm.value !== name; });
+    deleteForm.append(confirm, deleteSubmit);
+    deleteForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (confirm.value !== name) return;
+      errorBox.textContent = '';
+      try {
+        await request('DELETE', base);
+        location.hash = '';
+        location.reload();
+      } catch (err) {
+        errorBox.textContent = err.message;
+      }
+    });
+    detail.append(deleteForm);
+    return keyName;
+  }
+
+  async function load(card) {
+    try {
+      return renderCard(card, await request('GET', API + '/' + encodeURIComponent(card.dataset.name)));
+    } catch (err) {
+      card.querySelector('.sa-error').textContent = err.message;
+      return null;
+    }
+  }
+
+  for (const card of document.querySelectorAll('.sa-card')) {
+    const secret = card.querySelector('.sa-secret');
+    const value = card.querySelector('.sa-secret-value');
+    const copy = card.querySelector('.sa-copy');
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(value.textContent);
+        copy.textContent = 'Copied';
+      } catch (err) {
+        copy.textContent = 'Copy failed';
+      }
+    });
+    card.querySelector('.sa-dismiss').addEventListener('click', () => {
+      value.textContent = '';
+      copy.textContent = 'Copy';
+      secret.style.display = 'none';
+    });
+    // A new account reloads the page with its anchor; open its key form.
+    load(card).then((keyName) => {
+      if (keyName && location.hash === '#' + card.id) {
+        card.scrollIntoView();
+        keyName.focus();
+      }
+    });
+  }
+
+  document.getElementById('sa-create-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const error = document.getElementById('sa-create-error');
+    error.textContent = '';
+    try {
+      const created = await request('POST', API, {
+        name: document.getElementById('sa-name').value,
+        description: document.getElementById('sa-description').value,
+      });
+      location.hash = 'sa-' + created.name;
+      location.reload();
+    } catch (err) {
+      error.textContent = err.message;
+    }
+  });
+})();
+</script>
+{{end}}
 </body>
 </html>`))
 
@@ -693,6 +952,21 @@ type myTroveView struct {
 	*storage.UserManifest
 	TokensEnabled bool
 	VerifiedEmail string
+
+	// ServiceAccountsEnabled shows the Service accounts section. The accounts
+	// and their uploads are loaded only for a verified sign-in.
+	ServiceAccountsEnabled bool
+	ServiceAccounts        []serviceAccountCard
+	ServiceAccountsError   string
+}
+
+// serviceAccountCard is one account the viewer manages, with its recent
+// uploads. Managers and keys load in the browser from the API.
+type serviceAccountCard struct {
+	Name        string
+	Email       string
+	Description string
+	Uploads     []storage.ActivityRecord
 }
 
 func recentFirst(records []storage.ActivityRecord) []storage.ActivityRecord {
