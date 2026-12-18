@@ -13,8 +13,8 @@ import (
 	"github.com/aws/smithy-go"
 )
 
-func (s *s3Store) readManifest(ctx context.Context, userID string) (*UserManifest, string, error) {
-	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(manifestKey(userID))})
+func (s *s3Store) readManifest(ctx context.Context, key string) (*UserManifest, string, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if err != nil {
 		if s3ErrorCode(err, "NoSuchKey", "NotFound") {
 			return &UserManifest{}, "", nil
@@ -33,16 +33,16 @@ func (s *s3Store) readManifest(ctx context.Context, userID string) (*UserManifes
 }
 
 func (s *s3Store) GetManifest(ctx context.Context, userID string) (*UserManifest, error) {
-	manifest, _, err := s.readManifest(ctx, userID)
+	manifest, _, err := s.readManifest(ctx, manifestKey(userID))
 	return manifest, err
 }
 
-func (s *s3Store) updateManifest(ctx context.Context, userID string, update func(*UserManifest)) error {
+func (s *s3Store) updateManifest(ctx context.Context, key string, update func(*UserManifest)) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	const attempts = 5
 	for attempt := 0; attempt < attempts; attempt++ {
-		manifest, etag, err := s.readManifest(ctx, userID)
+		manifest, etag, err := s.readManifest(ctx, key)
 		if err != nil {
 			return err
 		}
@@ -51,7 +51,7 @@ func (s *s3Store) updateManifest(ctx context.Context, userID string, update func
 		if err != nil {
 			return fmt.Errorf("marshaling manifest: %w", err)
 		}
-		input := &s3.PutObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(manifestKey(userID)), Body: bytes.NewReader(data), ContentType: aws.String("application/json")}
+		input := &s3.PutObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key), Body: bytes.NewReader(data), ContentType: aws.String("application/json")}
 		if etag == "" {
 			input.IfNoneMatch = aws.String("*")
 		} else {
@@ -79,12 +79,37 @@ func (s *s3Store) updateManifest(ctx context.Context, userID string, update func
 
 func (s *s3Store) RecordUpload(ctx context.Context, userID string, record ActivityRecord) error {
 	record.At = time.Now().UTC().Format(time.RFC3339Nano)
-	return s.updateManifest(ctx, userID, func(m *UserManifest) { m.RecordUpload(record) })
+	return s.updateManifest(ctx, manifestKey(userID), func(m *UserManifest) { m.RecordUpload(record) })
 }
 
 func (s *s3Store) RecordView(ctx context.Context, userID string, record ActivityRecord) error {
 	record.At = time.Now().UTC().Format(time.RFC3339Nano)
-	return s.updateManifest(ctx, userID, func(m *UserManifest) { m.RecordView(record) })
+	return s.updateManifest(ctx, manifestKey(userID), func(m *UserManifest) { m.RecordView(record) })
+}
+
+// RecordOwnedUpload adds the upload to the owner's email-keyed manifest. A
+// record without a parseable At is stamped with the current time; callers
+// backfilling history supply the original time so re-runs never move it.
+func (s *s3Store) RecordOwnedUpload(ctx context.Context, ownerEmail string, record ActivityRecord) error {
+	key := ownerManifestKey(ownerEmail)
+	if key == "" {
+		return nil
+	}
+	record.At = stampAt(record.At)
+	return s.updateManifest(ctx, key, func(m *UserManifest) { m.RecordUpload(record) })
+}
+
+// ListOwnedUploads returns the uploads recorded for the owner's email.
+func (s *s3Store) ListOwnedUploads(ctx context.Context, ownerEmail string) ([]ActivityRecord, error) {
+	key := ownerManifestKey(ownerEmail)
+	if key == "" {
+		return nil, nil
+	}
+	manifest, _, err := s.readManifest(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return manifest.Uploads, nil
 }
 
 func s3ErrorCode(err error, codes ...string) bool {

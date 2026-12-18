@@ -31,6 +31,7 @@ type Store struct {
 	mu        sync.RWMutex
 	objects   map[string]*storedObject
 	manifests map[string]*storage.UserManifest
+	owned     map[string]*storage.UserManifest // keyed by storage.OwnerHash
 	comments  map[string][]comments.Comment
 	tokens    map[string]auth.Token
 	cards     map[string]preview.Card
@@ -42,6 +43,7 @@ func NewStore() *Store {
 	return &Store{
 		objects:   make(map[string]*storedObject),
 		manifests: make(map[string]*storage.UserManifest),
+		owned:     make(map[string]*storage.UserManifest),
 		comments:  make(map[string][]comments.Comment),
 		tokens:    make(map[string]auth.Token),
 		cards:     make(map[string]preview.Card),
@@ -287,4 +289,36 @@ func (s *Store) GetSiteManifest(_ context.Context, slug string) (*storage.SiteMa
 		return nil, err
 	}
 	return &manifest, nil
+}
+
+// RecordOwnedUpload mirrors the S3 store: one entry per slug, an unset At is
+// stamped with the current time, and an empty or invalid email is a no-op.
+func (s *Store) RecordOwnedUpload(_ context.Context, ownerEmail string, record storage.ActivityRecord) error {
+	hash := storage.OwnerHash(ownerEmail)
+	if hash == "" {
+		return nil
+	}
+	if _, err := time.Parse(time.RFC3339Nano, record.At); err != nil {
+		record.At = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	manifest, ok := s.owned[hash]
+	if !ok {
+		manifest = &storage.UserManifest{}
+		s.owned[hash] = manifest
+	}
+	manifest.RecordUpload(record)
+	return nil
+}
+
+// ListOwnedUploads returns a copy of the owner's recorded uploads.
+func (s *Store) ListOwnedUploads(_ context.Context, ownerEmail string) ([]storage.ActivityRecord, error) {
+	hash := storage.OwnerHash(ownerEmail)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if manifest, ok := s.owned[hash]; ok && hash != "" {
+		return append([]storage.ActivityRecord(nil), manifest.Uploads...), nil
+	}
+	return nil, nil
 }
