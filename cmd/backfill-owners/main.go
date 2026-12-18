@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -65,6 +66,10 @@ type summary struct {
 	Errors    int
 	PerOwner  map[string]int // owner hash -> artifact count
 }
+
+// errIncomplete reports that some artifacts could not be read or recorded.
+// The run still finishes and prints its summary; re-running is safe.
+var errIncomplete = errors.New("some artifacts failed, see ERROR lines")
 
 type found struct {
 	email  string
@@ -168,6 +173,9 @@ func run(ctx context.Context, src source, store ownerStore, apply bool, concurre
 			}
 			sum.Written++
 		}
+	}
+	if sum.Errors > 0 {
+		return sum, fmt.Errorf("%w: errors=%d", errIncomplete, sum.Errors)
 	}
 	return sum, nil
 }

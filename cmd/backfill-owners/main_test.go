@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -41,12 +42,18 @@ func seed(t *testing.T) (*fake.Store, staticSource) {
 	}
 }
 
+// wantIncomplete asserts the seeded "gone" key made the run report failure.
+func wantIncomplete(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, errIncomplete) {
+		t.Fatalf("err = %v, want errIncomplete", err)
+	}
+}
+
 func TestRunDryRunWritesNothing(t *testing.T) {
 	store, src := seed(t)
 	sum, err := run(t.Context(), src, store, false, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	wantIncomplete(t, err)
 	if sum.Scanned != 5 || sum.WithOwner != 3 || sum.NoOwner != 1 || sum.Errors != 1 || sum.Written != 0 {
 		t.Fatalf("summary = %+v", sum)
 	}
@@ -66,9 +73,7 @@ func TestRunApplyIsIdempotent(t *testing.T) {
 	var snapshots [2][]storage.ActivityRecord
 	for i := range snapshots {
 		sum, err := run(t.Context(), src, store, true, 2)
-		if err != nil {
-			t.Fatal(err)
-		}
+		wantIncomplete(t, err)
 		if sum.Written != 3 {
 			t.Fatalf("run %d summary = %+v", i, sum)
 		}
@@ -98,14 +103,25 @@ func TestRunNeverMovesTimeBackwards(t *testing.T) {
 	if err := store.RecordOwnedUpload(t.Context(), "owner@example.com", live); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run(t.Context(), src, store, true, 1); err != nil {
-		t.Fatal(err)
-	}
+	_, err := run(t.Context(), src, store, true, 1)
+	wantIncomplete(t, err)
 	got, _ := store.ListOwnedUploads(t.Context(), "owner@example.com")
 	for _, r := range got {
 		if r.Slug == "alpha" && r.At != live.At {
 			t.Fatalf("alpha moved to %s", r.At)
 		}
+	}
+}
+
+func TestRunSucceedsWhenEveryArtifactIsHandled(t *testing.T) {
+	store, src := seed(t)
+	clean := src[:len(src)-1] // drop the missing "gone" key
+	sum, err := run(t.Context(), clean, store, true, 2)
+	if err != nil {
+		t.Fatalf("err = %v, summary = %+v", err, sum)
+	}
+	if sum.Errors != 0 || sum.Written != 3 {
+		t.Fatalf("summary = %+v", sum)
 	}
 }
 
