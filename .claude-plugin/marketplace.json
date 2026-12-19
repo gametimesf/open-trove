@@ -7,7 +7,7 @@
       "name": "trove",
       "source": "./plugins/trove",
       "description": "Share files and pages through a Trove server: upload, get a link, read and reply to comments.",
-      "version": "0.1.0"
+      "version": "0.1.1"
     }
   ]
 }
