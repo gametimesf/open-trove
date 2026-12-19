@@ -47,9 +47,10 @@ what to do, in one or two sentences:
 - On their own machine: the device sign-in that the proxy trusts (a VPN or
   device client) is off or has expired, and these usually last about a day.
   Ask them to reconnect or re-authenticate it, then retry once.
-- In CI or another machine without a person: it needs a token. Ask them to
-  create one on the server's My Trove page and provide it as `TROVE_TOKEN`
-  (a CI secret, never a committed file).
+- In CI or another machine without a person: it needs a way past the proxy
+  (runners or proxy credentials the deployment allows) and a Trove token. Ask
+  them to create one on the server's My Trove page and provide it as
+  `TROVE_TOKEN` (a CI secret, never a committed file).
 
 The server's guide may name the exact client and steps; prefer those.
 

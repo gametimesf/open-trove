@@ -21,8 +21,9 @@ If a request is redirected to a login page, or gets a 401 or 403 that isn't a
 Trove JSON error, the identity proxy stopped it before it reached Trove. Don't
 retry in a loop or try to complete the login. Tell the user: on their own
 machine, the device sign-in the proxy trusts (a VPN or device client) is off or
-expired and needs reconnecting; in CI, the job needs a Trove token stored as a
-secret. A 401 JSON error from Trove itself means it needs a valid token or
+expired and needs reconnecting. In CI, the job needs both a way past the proxy
+(the runners or proxy credentials the deployment allows; its guide should say)
+and a Trove token stored as a secret. A 401 JSON error from Trove itself means it needs a valid token or
 sign-in for that request.
 
 ### Upload a file
