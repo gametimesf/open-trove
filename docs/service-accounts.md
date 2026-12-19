@@ -100,6 +100,10 @@ authorization can tell them apart. Existing call sites keep using
 - Managers are people, never other service accounts.
 - Adding a manager gives that person the ability to act as the account. It's
   recorded with who added them, logged, and shown on the account.
+- Deleting an account keeps its record as a tombstone (`deleted_at`,
+  `deleted_by`), so the name can never be created again. Uploads, the owner
+  index and ownership are keyed by the address, and a reused name would inherit
+  them.
 
 ### Keys
 
@@ -113,10 +117,16 @@ same:
 - New field `created_by`: the verified person who minted it. Personal tokens
   set it to themselves; older records without it are personal tokens.
 - Any manager can list and revoke every key on the account, including keys
-  another manager minted. Removing a manager leaves the keys they minted in
-  place, because the job using them still belongs to the account; the account
-  page shows who minted each key so the remaining managers can rotate them.
-- Deleting an account revokes all its keys first.
+  another manager minted.
+- Removing a manager doesn't take their access away by itself: they may have
+  copied any key they saw. Keys stay in place, because the jobs using them still
+  belong to the account, and the account page then asks the remaining managers
+  to rotate them, showing who minted each key.
+- Verifying an account key also reads the account record and rejects the key if
+  the account is missing or deleted. Delete writes the tombstone first, then
+  revokes the keys, and minting refuses a deleted account. A key minted while
+  delete is running is therefore dead on arrival, and because names are never
+  reused, no old key can come back to life.
 
 ### Authority
 
@@ -137,6 +147,11 @@ Non-managers get 404 for an account, so names aren't disclosed beyond the
 creation conflict.
 
 ### Uploads and My Trove
+
+A valid Trove key decides who the request is, for account keys and personal
+keys alike. Any asserted email (`X-Trove-User-Email` or the cookie) sent
+alongside it is ignored, so a job that also sends a person's email still
+uploads as the account.
 
 Uploads with an account key are owned by the account's address. They land in
 the account's owner list (`_owners/<hash>.json`, from the My Trove owner index),
@@ -193,11 +208,11 @@ plaintext in a transcript.
 
 | Route | Purpose |
 |---|---|
-| `POST /api/service-accounts` | Create `{name, description}`. 201, or 409 if the name is taken. |
+| `POST /api/service-accounts` | Create `{name, description}`. 201, or 409 if the name is taken or belonged to a deleted account. |
 | `GET /api/service-accounts` | Accounts the caller manages. |
 | `GET /api/service-accounts/:name` | Record, managers and keys (no plaintext). |
 | `PATCH /api/service-accounts/:name` | Edit description. |
-| `DELETE /api/service-accounts/:name` | Revoke all keys, then delete the record and markers. |
+| `DELETE /api/service-accounts/:name` | Tombstone the record, revoke all keys, then remove the manager markers. |
 | `POST /api/service-accounts/:name/managers` | Add `{email}`. |
 | `DELETE /api/service-accounts/:name/managers/:email` | Remove; 409 for the last manager. |
 | `POST /api/service-accounts/:name/tokens` | Mint `{name, expires_in_days}`; returns the plaintext once. |
@@ -233,9 +248,11 @@ is easy to separate from people in shadow-mode review.
 
 - `auth`: account service table tests over manager and non-manager, last
   manager, key minting from a proxy session versus a token, revoked and expired
-  account keys, deleted accounts, and asserted emails in the reserved domain.
-- Storage: create conflict, conditional update retry, marker cleanup on delete,
-  fake parity.
+  account keys, keys on a deleted account (including one minted mid-delete), a
+  key plus an asserted email resolving to the key's owner, and asserted emails
+  in the reserved domain.
+- Storage: create conflict, re-create of a tombstoned name refused, conditional
+  update retry, marker cleanup on delete, fake parity.
 - Handlers: the gate (routes absent when off), 404 for non-managers, the full
   create, mint, upload-as-account, appears in My Trove, revoke flow, and MCP
   exclusion.
