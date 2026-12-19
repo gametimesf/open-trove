@@ -101,6 +101,8 @@ proxy's browser login:
   see their own tokens. Revocation takes effect on the next request.
 - Storage lives behind the existing `storage.Store` contract, so S3 and the
   in-memory fake both work.
+- Non-human callers (CI jobs, shared team publishing) use service accounts,
+  whose keys reuse this machinery; see [service-accounts.md](service-accounts.md).
 
 ### Asserted email
 
